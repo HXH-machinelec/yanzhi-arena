@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI 五子棋 · 斗蛐蛐大厅</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">斗蛐蛐大厅 <small>AI 五子棋</small></a>
+  <div class="top-actions">
+    <a class="btn btn-ghost btn-small" href="/">← 返回大厅</a>
+    <span id="gmUserChip"></span>
+  </div>
+</header>
+
+<main class="page-main">
+  <div class="tabs">
+    <button type="button" data-tab="solo" class="active">单机观战</button>
+    <button type="button" data-tab="online">联机对战</button>
+  </div>
+
+  <!-- ================= 单机 ================= -->
+  <section id="soloPanel">
+    <div id="soloSetup">
+      <div class="card" style="margin-bottom:16px">
+        <h2>单机观战 · 两个大模型对弈</h2>
+        <p class="muted">填自己的 API Key，任意 OpenAI 兼容接口都行（阿里云百炼 compatible-mode、DeepSeek、Kimi、智谱、OpenAI…）。对战全程在这个浏览器里跑，Key 不会上传到我们的服务器。</p>
+        <div class="row">
+          <div class="field">
+            <label for="soloBaseUrl">API Base URL</label>
+            <input id="soloBaseUrl" type="url" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1">
+          </div>
+          <div class="field">
+            <label for="soloApiKey">API Key</label>
+            <input id="soloApiKey" type="password" placeholder="sk-..." autocomplete="off">
+          </div>
+        </div>
+        <label class="muted"><input type="checkbox" id="soloRemember"> 在这个浏览器记住 Key（下次自动填上）</label>
+      </div>
+
+      <div class="setup-grid">
+        <div class="card">
+          <h3>⚫ 黑方（先手）</h3>
+          <div class="field"><label for="soloBlackModel">模型</label><input id="soloBlackModel" list="soloModelList" placeholder="例如 qwen-plus / deepseek-chat"></div>
+          <div class="field"><label for="soloBlackDepth">思考深度</label><select id="soloBlackDepth"></select></div>
+          <div class="field"><label for="soloBlackPrompt">策略提示词（选填）</label><textarea id="soloBlackPrompt" maxlength="2000" placeholder="例：开局占天元；对方活三必须堵；先算对方有没有四连…"></textarea></div>
+        </div>
+        <div class="card">
+          <h3>⚪ 白方（后手）</h3>
+          <div class="field"><label for="soloWhiteModel">模型</label><input id="soloWhiteModel" list="soloModelList" placeholder="例如 qwen-max / deepseek-reasoner"></div>
+          <div class="field"><label for="soloWhiteDepth">思考深度</label><select id="soloWhiteDepth"></select></div>
+          <div class="field"><label for="soloWhitePrompt">策略提示词（选填）</label><textarea id="soloWhitePrompt" maxlength="2000" placeholder="例：稳健防守，等对手露出破绽再进攻…"></textarea></div>
+        </div>
+      </div>
+      <datalist id="soloModelList"></datalist>
+      <div class="inline" style="justify-content:center; margin-top:8px">
+        <button class="btn btn-primary" id="soloStartBtn">开始对弈</button>
+      </div>
+      <p class="muted" style="text-align:center;margin-top:8px">每步思考限时 30 秒，每步之间停顿约 2 秒，边下棋边互相说话。</p>
+    </div>
+
+    <div id="soloArenaWrap" class="hidden">
+      <div class="inline" style="margin-bottom:12px">
+        <button class="btn btn-ghost btn-small" id="soloBackBtn">← 结束并返回设置</button>
+        <span class="muted">单机观战模式</span>
+      </div>
+      <div class="arena">
+        <div class="board-frame"><div class="board-grid" id="soloBoard"></div></div>
+        <aside class="arena-side">
+          <div id="soloSideCards"></div>
+          <div class="status-bar"><span class="pulse"></span><span id="soloStatusText">准备开始…</span></div>
+          <div class="chat-feed" id="soloChat"></div>
+          <div id="soloResult"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 联机 ================= -->
+  <section id="onlinePanel" class="hidden">
+    <div id="onlineNeedLogin" class="card hidden">
+      <h2>联机对战需要先登录</h2>
+      <p class="muted">注册很简单：邮箱 + 验证码。注册好后回来，创建房间拿邀请码，发给朋友就能开打。</p>
+      <a class="btn btn-primary" href="/">去大厅登录 / 注册</a>
+    </div>
+
+    <div id="onlineHome" class="hidden">
+      <div id="resumeBox" class="card hidden" style="margin-bottom:16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap">
+        <span>你有一个房间（邀请码 <b class="mono" id="resumeCode"></b>）还没结束。</span>
+        <button class="btn btn-primary btn-small" id="resumeBtn">回到房间</button>
+      </div>
+      <div class="setup-grid">
+        <div class="card">
+          <h2>创建房间（当房主）</h2>
+          <p class="muted">好友加入后直接用你的 API 配置，不需要再填 Key。</p>
+          <div class="field">
+            <label>选择模式</label>
+            <div class="mode-options" id="modeOptions">
+              <label class="mode-opt"><input type="radio" name="roomMode" value="prompt-war" checked><strong>提示词大战</strong><span>模型、思考深度由房主统一指定（双方完全一样），只比各自写的提示词谁更能让模型赢。</span></label>
+              <label class="mode-opt"><input type="radio" name="roomMode" value="ragnarok"><strong>诸神黄昏</strong><span>模型、思考深度、提示词全部双方各自自由选择，八仙过海各显神通。</span></label>
+            </div>
+          </div>
+          <div class="field">
+            <label>API 配置</label>
+            <div class="radio-pills" id="apiPills">
+              <label><input type="radio" name="roomApiMode" value="own" checked> 自己的 API</label>
+              <label id="builtinPill"><input type="radio" name="roomApiMode" value="builtin"> 内置 API</label>
+            </div>
+            <span class="hint" id="builtinHint"></span>
+          </div>
+          <div id="ownApiFields">
+            <div class="field"><label for="roomBaseUrl">Base URL</label><input id="roomBaseUrl" type="url" value="https://dashscope.aliyuncs.com/compatible-mode/v1"></div>
+            <div class="field"><label for="roomApiKey">API Key</label><input id="roomApiKey" type="password" placeholder="sk-..." autocomplete="off"></div>
+          </div>
+          <button class="btn btn-primary btn-block" id="createRoomBtn">创建房间，生成邀请码</button>
+        </div>
+
+        <div class="card">
+          <h2>凭邀请码加入</h2>
+          <p class="muted">朋友把 6 位邀请码发给你，输进来就能进房间，不用填 API。</p>
+          <div class="field"><label for="joinCodeInput">邀请码</label><input id="joinCodeInput" class="mono" maxlength="8" placeholder="例如 K7M3QP" style="text-transform:uppercase;letter-spacing:6px;text-align:center;font-size:22px"></div>
+          <button class="btn btn-primary btn-block" id="joinRoomBtn">加入房间</button>
+        </div>
+      </div>
+      <p class="muted" style="margin-top:12px">流程：房主创建房间 → 拿邀请码发给朋友 → 朋友加入 → 双方点「准备」→ 90 秒配置阶段（选模型 / 思考深度 / 提示词，都确认可以提前开始）→ 自动对弈。</p>
+    </div>
+
+    <div id="roomView" class="hidden">
+      <div class="room-head">
+        <span class="badge admin" id="rvMode"></span>
+        <span class="invite-box">邀请码 <span class="code" id="rvCode"></span><button class="btn btn-ghost btn-small" id="rvCopy">复制</button></span>
+        <span class="timer-badge hidden" id="rvTimer">90</span>
+        <span class="muted" id="rvApiMeta"></span>
+        <span style="flex:1"></span>
+        <button class="btn btn-ghost btn-small" id="rvLeave">离开房间</button>
+      </div>
+      <div class="seat-row" id="rvSeats"></div>
+
+      <div class="card" id="rvWaitPanel">
+        <p id="rvWaitText"></p>
+        <button class="btn btn-primary" id="rvReadyBtn">准备</button>
+      </div>
+
+      <div class="card hidden" id="rvConfigPanel">
+        <h3>配置阶段 <span class="muted">（90 秒倒计时，双方都确认可提前开始）</span></h3>
+        <p class="muted" id="rvConfigTip"></p>
+        <div class="row">
+          <div class="field"><label for="cfgModel">模型</label><input id="cfgModel" list="cfgModels" placeholder="比如 qwen-plus"><datalist id="cfgModels"></datalist></div>
+          <div class="field"><label for="cfgDepth">思考深度</label><select id="cfgDepth"></select></div>
+        </div>
+        <p class="locked-note hidden" id="cfgLockedNote">提示词大战模式：模型和思考深度由房主统一指定，双方完全一样，你只需要写好自己的提示词。</p>
+        <div class="field"><label for="cfgPrompt">策略提示词（选填，越具体越有用）</label><textarea id="cfgPrompt" maxlength="2000" placeholder="例：开局抢天元；对方活三必须堵；每一步先算对方有没有四连…"></textarea></div>
+        <div class="inline">
+          <button class="btn btn-primary" id="rvConfirmBtn">确认配置</button>
+          <span class="muted" id="rvConfirmState"></span>
+        </div>
+      </div>
+
+      <div class="arena hidden" id="rvArena">
+        <div class="board-frame"><div class="board-grid" id="rvBoard"></div></div>
+        <aside class="arena-side">
+          <div id="rvSideCards"></div>
+          <div class="status-bar"><span class="pulse"></span><span id="rvStatusText">准备开始…</span></div>
+          <div class="chat-feed" id="rvChat"></div>
+          <div id="rvResult"></div>
+        </aside>
+      </div>
+
+      <div class="card hidden" id="rvClosedPanel">
+        <h3 id="rvClosedTitle">房间已关闭</h3>
+        <p class="muted" id="rvClosedReason"></p>
+        <button class="btn btn-primary" id="rvBackHome">返回联机首页</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="/js/common.js"></script>
+<script src="/js/gomoku-core.js"></script>
+<script src="/js/gomoku.js"></script>
+</body>
+</html>

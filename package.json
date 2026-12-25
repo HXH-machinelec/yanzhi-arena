@@ -1,0 +1,16 @@
+{
+  "name": "yanzhi-arena",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "言值擂台 · AI 斗蛐蛐大厅（单机辩论 / AI 五子棋 / 联机对战）",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "nodemailer": "^6.9.16",
+    "pg": "^8.13.1"
+  }
+}

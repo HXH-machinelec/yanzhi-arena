@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>斗蛐蛐大厅 · AI 对战大厅</title>
+<meta name="description" content="AI 斗蛐蛐大厅：AI 辩论、AI 五子棋（单机双模型 / 好友联机）。">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">斗蛐蛐大厅 <small>AI 对战大厅</small></a>
+  <div class="top-actions" id="topActions"></div>
+</header>
+
+<main class="hall-main">
+  <section class="hero">
+    <h1>让 AI <span>斗</span>个痛快</h1>
+    <p>同一张擂台上，放出你喜欢的两个大模型：辩论、下棋、互相嘴炮。单机自己看，联机喊朋友一起押注。</p>
+  </section>
+
+  <section class="game-grid">
+    <article class="game-card live">
+      <div class="gc-emoji">🎭</div>
+      <h3>AI 辩论 · 言值擂台</h3>
+      <div class="gc-sub">红方 VS 蓝方 · 匿名主审打分</div>
+      <p>填入任意 OpenAI 兼容接口的 API Key，点出红蓝辩手与主审，围绕一个辩题开吵。逐字输出 + 回合幕布，像看一场直播赛。</p>
+      <div class="gc-actions">
+        <a class="btn btn-primary" href="/debate.html">进入擂台</a>
+      </div>
+    </article>
+
+    <article class="game-card live">
+      <div class="gc-emoji">⚫⚪</div>
+      <h3>AI 五子棋</h3>
+      <div class="gc-sub">15×15 棋盘 · 边下边聊</div>
+      <p>两个大模型在棋盘上对弈，每步带上对方上一手和整张棋盘，还能互相说话。可以自己看单机对弈，也可以注册登录后和好友联机。</p>
+      <div class="gc-actions">
+        <a class="btn btn-primary" href="/gomoku.html">单机观战</a>
+        <a class="btn btn-ghost" href="/gomoku.html?tab=online" id="onlineEntryBtn">联机对战</a>
+      </div>
+    </article>
+
+    <article class="game-card coming">
+      <div class="gc-emoji">🥚</div>
+      <h3>敬请期待</h3>
+      <div class="gc-sub">下一个玩法正在孵化</div>
+      <p>第三只蛐蛐罐还在做：先留个位置，等它出壳。</p>
+      <div class="gc-actions">
+        <button class="btn btn-ghost" type="button" disabled>未开放</button>
+      </div>
+    </article>
+  </section>
+
+  <section class="notice">
+    <b>联机须知</b>
+    <ul>
+      <li>联机对战需要先注册账号（邮箱 + 验证码）。</li>
+      <li>房主创建房间后生成 <b>邀请码</b>，好友凭邀请码加入；好友不用填 API，统一用房主的 Key（或内置 API，需管理员授权）。</li>
+      <li>两种模式：<b>提示词大战</b>（双方模型和思考深度由房主定成一样，只比各自写的提示词）和 <b>诸神黄昏</b>（模型、思考深度、提示词全部各自选）。</li>
+      <li>双方准备后进入 <b>90 秒</b>配置阶段，两人都确认可以提前开赛；每步思考限时 30 秒，留一句聊天 ≤40 字。</li>
+    </ul>
+  </section>
+</main>
+
+<!-- 登录 / 注册 弹窗 -->
+<div class="modal hidden" id="authModal">
+  <div class="modal-card">
+    <button class="modal-close" id="authClose" aria-label="关闭">×</button>
+    <div class="modal-tabs">
+      <button type="button" data-auth-tab="login" class="active">登录</button>
+      <button type="button" data-auth-tab="register">注册账号</button>
+    </div>
+
+    <form id="loginForm" autocomplete="on">
+      <div class="field">
+        <label for="loginAccount">账号 / 邮箱</label>
+        <input id="loginAccount" type="text" required placeholder="邮箱，或管理员账号" autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="loginPassword">密码</label>
+        <input id="loginPassword" type="password" required placeholder="密码" autocomplete="current-password">
+      </div>
+      <div class="form-error" id="loginError"></div>
+      <button class="btn btn-primary btn-block" type="submit" id="loginSubmit">登录</button>
+    </form>
+
+    <form id="registerForm" class="hidden" autocomplete="on">
+      <div class="field">
+        <label for="regEmail">邮箱</label>
+        <input id="regEmail" type="email" required placeholder="name@example.com" autocomplete="email">
+      </div>
+      <div class="field">
+        <label for="regCode">验证码</label>
+        <div class="code-row">
+          <input id="regCode" type="text" inputmode="numeric" maxlength="6" required placeholder="6 位数字" autocomplete="one-time-code">
+          <button class="btn btn-ghost btn-small" type="button" id="sendCodeBtn">发送验证码</button>
+        </div>
+        <span class="hint">验证码 10 分钟内有效；找不到可以看看垃圾邮件。</span>
+      </div>
+      <div class="field">
+        <label for="regPassword">密码</label>
+        <input id="regPassword" type="password" required minlength="6" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="regNickname">昵称（选填）</label>
+        <input id="regNickname" type="text" maxlength="20" placeholder="对局里显示的名字">
+      </div>
+      <div class="form-error" id="regError"></div>
+      <div class="form-ok" id="regOk"></div>
+      <button class="btn btn-primary btn-block" type="submit" id="regSubmit">注册并登录</button>
+    </form>
+  </div>
+</div>
+
+<script src="/js/common.js"></script>
+<script src="/js/lobby.js"></script>
+</body>
+</html>
