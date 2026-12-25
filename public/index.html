@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>斗蛐蛐大厅 · AI 对战大厅</title>
-<meta name="description" content="AI 斗蛐蛐大厅：AI 辩论、AI 五子棋（单机双模型 / 好友联机）。">
+<meta name="description" content="AI 斗蛐蛐大厅：AI 辩论、AI 五子棋、AI 谁是卧底（人机混战 / 好友联机）。">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -16,7 +16,7 @@
 <main class="hall-main">
   <section class="hero">
     <h1>让 AI <span>斗</span>个痛快</h1>
-    <p>同一张擂台上，放出你喜欢的两个大模型：辩论、下棋、互相嘴炮。单机自己看，联机喊朋友一起押注。</p>
+    <p>同一张擂台上，放出你喜欢的两个大模型：辩论、下棋、玩谁是卧底、互相嘴炮。单机自己看，联机喊朋友一起押注。</p>
   </section>
 
   <section class="game-grid">
@@ -41,13 +41,13 @@
       </div>
     </article>
 
-    <article class="game-card coming">
-      <div class="gc-emoji">🥚</div>
-      <h3>敬请期待</h3>
-      <div class="gc-sub">下一个玩法正在孵化</div>
-      <p>第三只蛐蛐罐还在做：先留个位置，等它出壳。</p>
+    <article class="game-card live">
+      <div class="gc-emoji">🕵️</div>
+      <h3>谁是卧底</h3>
+      <div class="gc-sub">4~8 人 · 真人 + AI 混战 / 全 AI 观战</div>
+      <p>大模型现场出一对相近的词，每人只知道自己的词：按编号轮流发言，再投票「是否踢人」和「踢出谁」。房主可以自由拉真人、加 AI 玩家并调 AI 的人设、模型和思考深度。</p>
       <div class="gc-actions">
-        <button class="btn btn-ghost" type="button" disabled>未开放</button>
+        <a class="btn btn-primary" href="/undercover.html">进入房间</a>
       </div>
     </article>
   </section>
@@ -59,6 +59,7 @@
       <li>房主创建房间后生成 <b>邀请码</b>，好友凭邀请码加入；好友不用填 API，统一用房主的 Key（或内置 API，需管理员授权）。</li>
       <li>两种模式：<b>提示词大战</b>（双方模型和思考深度由房主定成一样，只比各自写的提示词）和 <b>诸神黄昏</b>（模型、思考深度、提示词全部各自选）。</li>
       <li>双方准备后进入 <b>90 秒</b>配置阶段，两人都确认可以提前开赛；每步思考限时 30 秒，留一句聊天 ≤40 字。</li>
+      <li><b>谁是卧底</b>：4~8 人可自由混搭真人和 AI（房主也能开纯 AI 观战局），房主可设卧底数量、给每个 AI 单独设人设提示词 / 模型 / 思考深度；每轮轮流发言后先投「是否踢人」再投「踢出谁」。</li>
     </ul>
   </section>
 </main>

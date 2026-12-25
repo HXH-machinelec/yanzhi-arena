@@ -10,6 +10,7 @@ import {
   HttpError, createRoom, joinRoom, getMyRoom, setReady, updateConfig, leaveRoom,
   attachEvents, getRoomForUser, publicRoom,
 } from './rooms.mjs';
+import * as uc from './undercover.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -451,6 +452,79 @@ async function handleApi(req, res, url) {
     const user = await userFromReq(req);
     const room = getRoomForUser(seg[2], user.id);
     return sendJson(res, 200, { ok: true, room: publicRoom(room, user.id) });
+  }
+
+  // ---- 谁是卧底房间 ----
+  if (p === '/api/uc/mine' && method === 'GET') {
+    const user = await userFromReq(req);
+    return sendJson(res, 200, { ok: true, room: uc.getMyRoom(user) });
+  }
+  if (p === '/api/uc/rooms' && method === 'POST') {
+    const user = await userFromReq(req);
+    const body = await readBody(req);
+    const room = await uc.createRoom(user, body);
+    return sendJson(res, 200, { ok: true, room });
+  }
+  if (p === '/api/uc/rooms/join' && method === 'POST') {
+    const user = await userFromReq(req);
+    const body = await readBody(req);
+    const room = uc.joinRoom(user, body);
+    return sendJson(res, 200, { ok: true, room });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg.length === 4 && method === 'GET') {
+    const user = await userFromReq(req);
+    return sendJson(res, 200, { ok: true, room: uc.getRoomView(seg[3], user.id) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'events' && method === 'GET') {
+    const user = await userFromReq(req, { allowQuery: true });
+    return uc.attachEvents(seg[3], res, user.id);
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'settings' && method === 'PATCH') {
+    const user = await userFromReq(req);
+    const body = await readBody(req);
+    return sendJson(res, 200, { ok: true, room: uc.updateSettings(user, seg[3], body) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'ai' && seg.length === 5 && method === 'POST') {
+    const user = await userFromReq(req);
+    const body = await readBody(req);
+    return sendJson(res, 200, { ok: true, room: uc.addAi(user, seg[3], body) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'ai' && seg[5] && method === 'PATCH') {
+    const user = await userFromReq(req);
+    const body = await readBody(req);
+    return sendJson(res, 200, { ok: true, room: uc.updateAi(user, seg[3], seg[5], body) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'ai' && seg[5] && method === 'DELETE') {
+    const user = await userFromReq(req);
+    return sendJson(res, 200, { ok: true, room: uc.removeAi(user, seg[3], seg[5]) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'start' && method === 'POST') {
+    const user = await userFromReq(req);
+    return sendJson(res, 200, { ok: true, room: uc.startGame(user, seg[3]) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'speech' && method === 'POST') {
+    const user = await userFromReq(req);
+    const body = await readBody(req);
+    return sendJson(res, 200, { ok: true, ...uc.submitSpeech(user, seg[3], body) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'vote' && method === 'POST') {
+    const user = await userFromReq(req);
+    const body = await readBody(req);
+    return sendJson(res, 200, { ok: true, ...uc.submitVote(user, seg[3], body) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'again' && method === 'POST') {
+    const user = await userFromReq(req);
+    return sendJson(res, 200, { ok: true, room: uc.again(user, seg[3]) });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'leave' && method === 'POST') {
+    const user = await userFromReq(req);
+    const out = await uc.leaveRoom(user, seg[3]);
+    return sendJson(res, 200, { ok: true, ...out });
+  }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg.length === 4 && method === 'GET') {
+    const user = await userFromReq(req);
+    const room = uc.getRoomForUser(seg[3], user.id);
+    return sendJson(res, 200, { ok: true, room: uc.publicRoom(room, user.id) });
   }
 
   throw new HttpError(404, '接口不存在');

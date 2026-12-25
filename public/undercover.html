@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>谁是卧底 · 斗蛐蛐大厅</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="uc-page">
+<header class="topbar">
+  <a class="brand" href="/">斗蛐蛐大厅 <small>谁是卧底</small></a>
+  <div class="top-actions">
+    <a class="btn btn-ghost btn-small" href="/">← 返回大厅</a>
+    <span id="ucUserChip"></span>
+  </div>
+</header>
+
+<main class="page-main">
+  <div id="ucGate" class="card hidden">
+    <h2>谁是卧底需要先登录</h2>
+    <p class="muted">注册要找管理员要一个邀请码，在大厅填账号、密码、邀请码就能注册。登录后创建房间，把邀请码发给朋友就能一起玩。</p>
+    <a class="btn btn-primary" href="/">去大厅登录 / 注册</a>
+  </div>
+
+  <div id="ucHome" class="hidden">
+    <div id="resumeBox" class="card hidden" style="margin-bottom:16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap">
+      <span>你有一个「谁是卧底」房间（邀请码 <b class="mono" id="resumeCode"></b>）还没结束。</span>
+      <button class="btn btn-primary btn-small" id="resumeBtn">回到房间</button>
+    </div>
+
+    <div class="setup-grid">
+      <div class="card">
+        <h2>创建房间（当房主）</h2>
+        <p class="muted">房主选好人数和卧底数，拉真人好友凭邀请码加入，或者自己添加 AI 玩家补齐席位；也能开「观战模式」让一群 AI 自己玩，你只管看戏。</p>
+        <div class="field">
+          <label>玩家人数（4~8 人）</label>
+          <div class="depth-pills" id="ucTotalPills"></div>
+        </div>
+        <div class="field">
+          <label>卧底数量</label>
+          <div class="depth-pills" id="ucSpyPills"></div>
+          <span class="hint" id="ucSpyHint"></span>
+        </div>
+        <div class="field">
+          <label>API 配置（房间里所有 AI 玩家共用）</label>
+          <div class="radio-pills" id="ucApiPills">
+            <label><input type="radio" name="ucApiMode" value="own" checked> 自己的 API</label>
+            <label id="ucBuiltinPill"><input type="radio" name="ucApiMode" value="builtin"> 内置 API</label>
+          </div>
+          <span class="hint" id="ucBuiltinHint"></span>
+        </div>
+        <div id="ucOwnApiFields">
+          <div class="row">
+            <div class="field">
+              <label for="ucBaseUrl">API Base URL</label>
+              <input id="ucBaseUrl" type="url" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1">
+            </div>
+            <div class="field">
+              <label for="ucApiKey">API Key</label>
+              <input id="ucApiKey" type="password" placeholder="sk-..." autocomplete="off">
+            </div>
+          </div>
+          <label class="muted"><input type="checkbox" id="ucRemember"> 在这个浏览器记住 Key（下次自动填上）</label>
+        </div>
+        <label class="uc-check" style="margin:10px 0 4px"><input type="checkbox" id="ucSpectate"> 观战模式：我不参与，全部由 AI 玩家对局（纯看戏）</label>
+        <p class="hint" style="margin:4px 0 12px">勾选后你不是玩家，创建完房间由你添加 AI 玩家、点开始即可；不勾选则你是 1 号玩家，可以邀请真人或加 AI。</p>
+        <button class="btn btn-primary btn-block" id="ucCreateBtn">创建房间，生成邀请码</button>
+      </div>
+
+      <div class="card">
+        <h2>凭邀请码加入</h2>
+        <p class="muted">朋友把房间邀请码发给你，输进来就能进房间，不用填 API。</p>
+        <div class="field">
+          <label for="ucJoinCode">邀请码</label>
+          <input id="ucJoinCode" class="mono" maxlength="10" placeholder="例如 UCK7M3Q" style="text-transform:uppercase;letter-spacing:4px;text-align:center;font-size:20px">
+        </div>
+        <button class="btn btn-primary btn-block" id="ucJoinBtn">加入房间</button>
+        <p class="muted" style="margin-top:14px">流程：房主建房 → 选人数和卧底数 → 拉真人 / 加 AI 玩家 → 房主点开始 → 大模型现场出一对相近的词 → 按编号轮流发言 → 全员投票是否踢人 → 同意后再投票踢谁 → 卧底全部出局平民胜，卧底人数不少于平民卧底胜。</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="ucRoom" class="hidden">
+    <div class="room-head">
+      <span class="badge admin">谁是卧底</span>
+      <span class="invite-box" id="ucInviteBox">邀请码 <span class="code" id="ucCode"></span><button class="btn btn-ghost btn-small" id="ucCopy">复制</button></span>
+      <span class="muted" id="ucApiMeta"></span>
+      <span style="flex:1"></span>
+      <button class="btn btn-ghost btn-small" id="ucLeave">离开房间</button>
+    </div>
+
+    <!-- ============ 等待阶段 ============ -->
+    <div id="ucWaiting">
+      <div class="card" style="margin-bottom:14px">
+        <h2 style="margin-bottom:4px">玩家席位 <span class="muted" id="ucSeatCount"></span></h2>
+        <p class="muted" id="ucWaitTip"></p>
+        <div class="uc-seats" id="ucSeats"></div>
+      </div>
+
+      <div class="card hidden" id="ucHostPanel" style="margin-bottom:14px">
+        <h3>房主设置</h3>
+        <div class="row">
+          <div class="field">
+            <label>玩家人数（4~8 人）</label>
+            <div class="depth-pills" id="ucRoomTotalPills"></div>
+          </div>
+          <div class="field">
+            <label>卧底数量</label>
+            <div class="depth-pills" id="ucRoomSpyPills"></div>
+          </div>
+        </div>
+        <label class="uc-check" id="ucHostUndercoverRow"><input type="checkbox" id="ucHostUndercover"> 我当卧底（只有你一个真人玩家时可选；有 2 个以上真人玩家时禁止）</label>
+        <p class="hint" id="ucHostHint" style="margin:6px 0 0"></p>
+      </div>
+
+      <div class="card hidden" id="ucAiPanel" style="margin-bottom:14px">
+        <h3 id="ucAiFormTitle">添加 AI 玩家</h3>
+        <div class="row">
+          <div class="field">
+            <label for="ucAiName">AI 昵称（选填）</label>
+            <input id="ucAiName" maxlength="16" placeholder="例如 小机灵">
+          </div>
+          <div class="field">
+            <label for="ucAiModel">模型</label>
+            <input id="ucAiModel" list="ucModels" placeholder="例如 qwen-plus">
+            <datalist id="ucModels"></datalist>
+          </div>
+        </div>
+        <div class="field">
+          <label>思考深度</label>
+          <div class="depth-pills" id="ucAiDepth"></div>
+        </div>
+        <div class="field">
+          <label for="ucAiPrompt">人设 / 发言风格提示词（选填）</label>
+          <textarea id="ucAiPrompt" maxlength="1000" placeholder="例：说话阴阳怪气、爱带节奏；或者：老实人，发言朴实，总说自己词很常见；或者：老阴阳师，喜欢反问别人…"></textarea>
+        </div>
+        <div class="inline" style="flex-wrap:wrap">
+          <button class="btn btn-primary btn-small" id="ucAiSaveBtn">添加 AI 玩家</button>
+          <button class="btn btn-ghost btn-small hidden" id="ucAiCancelBtn">取消编辑</button>
+          <span class="muted" id="ucAiFormHint"></span>
+        </div>
+      </div>
+
+      <div class="inline" style="justify-content:center; margin-top:8px; flex-wrap:wrap">
+        <button class="btn btn-primary" id="ucStartBtn">开始游戏</button>
+      </div>
+      <p class="muted" style="text-align:center;margin-top:8px" id="ucStartHint"></p>
+    </div>
+
+    <!-- ============ 游戏中 / 已结束 ============ -->
+    <div id="ucGame" class="hidden">
+      <div class="uc-wordcard card hidden" id="ucWordCard">
+        <div class="uc-word-label">你的词（保密，别直接说出来）</div>
+        <div class="uc-word" id="ucWord"></div>
+        <div class="muted" id="ucWordNote"></div>
+      </div>
+
+      <div class="uc-status status-bar"><span class="pulse"></span><span id="ucStatusText">准备中…</span></div>
+
+      <div class="card" style="margin:10px 0; padding:10px 12px">
+        <div class="uc-players" id="ucGamePlayers"></div>
+      </div>
+
+      <div class="uc-feed card" id="ucFeed"></div>
+
+      <div class="card hidden" id="ucAction" style="margin-top:10px">
+        <div id="ucSpeakBox" class="hidden">
+          <h3>轮到你发言 <span class="timer-badge" id="ucSpeakTimer" style="font-size:14px;padding:1px 9px">60</span></h3>
+          <div class="field" style="margin-top:8px">
+            <textarea id="ucSpeakInput" maxlength="200" placeholder="用一句话描述你的词：不能直接说出这个词，也不能带词里的字…"></textarea>
+          </div>
+          <button class="btn btn-primary" id="ucSpeakSend">发送发言</button>
+        </div>
+        <div id="ucKickBox" class="hidden">
+          <h3>投票：这一轮要不要踢人？ <span class="timer-badge" id="ucKickTimer" style="font-size:14px;padding:1px 9px">45</span></h3>
+          <div class="inline" style="flex-wrap:wrap; margin-top:8px">
+            <button class="btn btn-red" id="ucKickYes">支持踢人</button>
+            <button class="btn btn-ghost" id="ucKickNo">不踢人</button>
+          </div>
+        </div>
+        <div id="ucWhoBox" class="hidden">
+          <h3>投票：你认为谁是卧底？ <span class="timer-badge" id="ucWhoTimer" style="font-size:14px;padding:1px 9px">45</span></h3>
+          <p class="muted" id="ucWhoTip" style="margin:6px 0"></p>
+          <div class="uc-vote-btns" id="ucWhoBtns"></div>
+        </div>
+        <div id="ucWaitNote" class="hidden muted" style="text-align:center;padding:6px 0"></div>
+      </div>
+
+      <div id="ucResult" class="hidden" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card hidden" id="ucClosedPanel">
+      <h3>房间已关闭</h3>
+      <p class="muted" id="ucClosedReason"></p>
+      <button class="btn btn-primary" id="ucBackHome">返回房间首页</button>
+    </div>
+  </div>
+</main>
+
+<script src="/js/common.js"></script>
+<script src="/js/undercover.js"></script>
+</body>
+</html>

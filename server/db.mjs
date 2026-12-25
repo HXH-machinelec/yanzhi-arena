@@ -94,6 +94,18 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS uc_matches (
+  id SERIAL PRIMARY KEY,
+  room_code TEXT,
+  players_count INT,
+  undercover_count INT,
+  winner TEXT,
+  rounds INT,
+  word_civilian TEXT,
+  word_undercover TEXT,
+  players JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export async function initDb() {
