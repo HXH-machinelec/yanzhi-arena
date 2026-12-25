@@ -95,10 +95,14 @@
       '- 只能下在空位上。下在已有棋子处、越界、格式不对都算无效。',
       '- 每回合思考时间 30 秒，超时会被随机落子。',
       '',
-      '【下棋要求】',
-      '- 仔细看当前棋盘和对手上一手：既要发展自己的进攻（活三、冲四、双三、双四），也要堵住对手的活三、冲四、连五。',
-      '- 先算清对手下一步有没有直接成五的点，有就必须堵。',
-      '- 落子前在心里检查一遍坐标对应的行列是否为空位。',
+      '【下棋要求 · 每手必须按顺序做以下检查，不许跳步】',
+      '1. 先看自己：我有没有能一步连成五的点？有就立刻下在那里，赢下比赛。',
+      '2. 再看对手：对手有没有能一步连成五的点？有就必须马上堵住（哪怕只有一个点）。',
+      '3. 再看自己：我有没有能做出「活四」的点（落子后两头都能成四，对手挡不住）？有就下那里。',
+      '4. 再看对手：对手有没有能做出「活四」的点？有就必须抢先堵掉。',
+      '5. 以上都没有，再选最优的进攻点（做活三、双三、冲四）或堵对手的活三。',
+      '6. 落子前检查：这个坐标是不是空位？有没有看错行列？',
+      '提示词会大大影响你的棋力，但系统的「局势扫描」优先级最高：它给出的强制点必须照办，下在别处会被自动纠正。',
       extra ? `【本方的策略提示词】\n${extra}` : null,
     ].filter((x) => x !== null).join('\n');
   }
@@ -119,8 +123,226 @@
       `第 ${moveNo} 手，轮到你（${me}）。`,
       `当前棋盘（● 黑方 / ○ 白方 / · 空位）：\n${boardText(board)}`,
       `对手（${opp}）上一手落在 ${coord}${said}。`,
+      buildTacticalHint(board, side),
       '请只输出 JSON：{"say":"...","move":"..."}',
     ].join('\n\n');
+  }
+
+  const DIR4 = [[0, 1], [1, 0], [1, 1], [1, -1]];
+
+  function lineInfoAfter(board, r, c, color) {
+    let maxLen = 1;
+    let openFour = false;
+    for (const [dr, dc] of DIR4) {
+      let len = 1;
+      let open = 0;
+      for (const sign of [1, -1]) {
+        let rr = r + dr * sign;
+        let cc = c + dc * sign;
+        while (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE && board[rr * SIZE + cc] === color) {
+          len += 1; rr += dr * sign; cc += dc * sign;
+        }
+        if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE && board[rr * SIZE + cc] === 0) open += 1;
+      }
+      if (len > maxLen) maxLen = len;
+      if (len === 4 && open === 2) openFour = true;
+    }
+    return { maxLen, openFour };
+  }
+
+  function findWinPoints(board, color) {
+    const out = [];
+    for (let r = 0; r < SIZE; r += 1) {
+      for (let c = 0; c < SIZE; c += 1) {
+        if (board[r * SIZE + c] !== 0) continue;
+        board[r * SIZE + c] = color;
+        const win = checkWin(board, r, c, color);
+        board[r * SIZE + c] = 0;
+        if (win) out.push({ r, c });
+      }
+    }
+    return out;
+  }
+
+  function findOpenFourPoints(board, color) {
+    const out = [];
+    for (let r = 0; r < SIZE; r += 1) {
+      for (let c = 0; c < SIZE; c += 1) {
+        if (board[r * SIZE + c] !== 0) continue;
+        const info = lineInfoAfter(board, r, c, color);
+        if (info.maxLen >= 5) continue;
+        if (info.openFour) out.push({ r, c });
+      }
+    }
+    return out;
+  }
+
+  function evalPoint(board, r, c, color) {
+    let score = 0;
+    for (const [dr, dc] of DIR4) {
+      let len = 1;
+      let open = 0;
+      for (const sign of [1, -1]) {
+        let rr = r + dr * sign;
+        let cc = c + dc * sign;
+        while (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE && board[rr * SIZE + cc] === color) {
+          len += 1; rr += dr * sign; cc += dc * sign;
+        }
+        if (rr >= 0 && rr < SIZE && cc >= 0 && cc < SIZE && board[rr * SIZE + cc] === 0) open += 1;
+      }
+      if (len >= 5) score += 100000;
+      else if (len === 4) score += open === 2 ? 20000 : (open === 1 ? 1500 : 0);
+      else if (len === 3) score += open === 2 ? 900 : (open === 1 ? 120 : 0);
+      else if (len === 2) score += open === 2 ? 80 : (open === 1 ? 12 : 0);
+      else score += open === 2 ? 8 : (open === 1 ? 2 : 0);
+    }
+    return score;
+  }
+
+  function hasNeighbor(board, r, c, dist = 2) {
+    for (let rr = Math.max(0, r - dist); rr <= Math.min(SIZE - 1, r + dist); rr += 1) {
+      for (let cc = Math.max(0, c - dist); cc <= Math.min(SIZE - 1, c + dist); cc += 1) {
+        if (board[rr * SIZE + cc] !== 0) return true;
+      }
+    }
+    return false;
+  }
+
+  function heuristicMove(board, side) {
+    const me = sideColor(side);
+    const opp = me === 1 ? 2 : 1;
+    let best = null;
+    let bestScore = -Infinity;
+    for (let r = 0; r < SIZE; r += 1) {
+      for (let c = 0; c < SIZE; c += 1) {
+        if (board[r * SIZE + c] !== 0) continue;
+        if (!hasNeighbor(board, r, c, 2)) continue;
+        const sc = evalPoint(board, r, c, me) * 1.08 + evalPoint(board, r, c, opp);
+        const total = sc - (Math.abs(r - 7) + Math.abs(c - 7)) * 0.6;
+        if (total > bestScore) { bestScore = total; best = { r, c }; }
+      }
+    }
+    if (best) return best;
+    return fallbackMove(board);
+  }
+
+  function pickCentral(arr) {
+    let best = arr[0];
+    let bd = Infinity;
+    for (const p of arr) {
+      const d = Math.abs(p.r - 7) + Math.abs(p.c - 7);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  }
+
+  function pickBestOf(board, arr, side) {
+    const me = sideColor(side);
+    const opp = me === 1 ? 2 : 1;
+    let best = arr[0];
+    let bs = -Infinity;
+    for (const p of arr) {
+      const sc = evalPoint(board, p.r, p.c, me) * 1.08 + evalPoint(board, p.r, p.c, opp) - (Math.abs(p.r - 7) + Math.abs(p.c - 7)) * 0.4;
+      if (sc > bs) { bs = sc; best = p; }
+    }
+    return best;
+  }
+
+  /** 假设 color 在 (r,c) 落子后，下一步杀招等级：2=双成五点(活四/双四) 1=冲四+活三(四三) */
+  function threatLevelAfter(board, color, r, c) {
+    board[r * SIZE + c] = color;
+    const wins = findWinPoints(board, color).length;
+    let level = 0;
+    if (wins >= 2) level = 2;
+    else if (wins === 1 && findOpenFourPoints(board, color).length) level = 1;
+    board[r * SIZE + c] = 0;
+    return level;
+  }
+
+  function findThreatPoints(board, color, minLevel = 2) {
+    const out = [];
+    for (let r = 0; r < SIZE; r += 1) {
+      for (let c = 0; c < SIZE; c += 1) {
+        if (board[r * SIZE + c] !== 0) continue;
+        if (!hasNeighbor(board, r, c, 2)) continue;
+        const lv = threatLevelAfter(board, color, r, c);
+        if (lv >= minLevel) out.push({ r, c, level: lv });
+      }
+    }
+    return out;
+  }
+
+  function tacticalScan(board, side) {
+    const me = sideColor(side);
+    const opp = me === 1 ? 2 : 1;
+    const myWin = findWinPoints(board, me);
+    const oppWin = findWinPoints(board, opp);
+    const myOpen4 = findOpenFourPoints(board, me);
+    const oppOpen4 = findOpenFourPoints(board, opp);
+    let forced = null;
+    let forcedType = '';
+    if (myWin.length) { forced = pickCentral(myWin); forcedType = 'win'; }
+    else if (oppWin.length) { forced = pickBestOf(board, oppWin, side); forcedType = 'block-win'; }
+    else {
+      const myKill = findThreatPoints(board, me, 2);
+      const oppKill = myKill.length ? [] : findThreatPoints(board, opp, 2);
+      const myCombo = (myKill.length || oppKill.length) ? [] : findThreatPoints(board, me, 1);
+      const oppCombo = (myKill.length || oppKill.length || myCombo.length) ? [] : findThreatPoints(board, opp, 1);
+      if (myKill.length) { forced = pickBestOf(board, myKill, side); forcedType = 'open4'; }
+      else if (oppKill.length) { forced = pickBestOf(board, oppKill, side); forcedType = 'block-open4'; }
+      else if (myCombo.length) { forced = pickBestOf(board, myCombo, side); forcedType = 'open4'; }
+      else if (oppCombo.length) { forced = pickBestOf(board, oppCombo, side); forcedType = 'block-open4'; }
+    }
+    return { myWin, oppWin, myOpen4, oppOpen4, forced, forcedType };
+  }
+
+  function buildTacticalHint(board, side) {
+    const scan = tacticalScan(board, side);
+    const meName = sideName(side);
+    const oppName = side === 'black' ? '白方' : '黑方';
+    const fmt = (arr, n = 4) => (arr.length ? arr.slice(0, n).map((p) => coordOf(p.r, p.c)).join('、') + (arr.length > n ? ' 等' : '') : '无');
+    const lines = ['【系统局势扫描（程序实时算出，优先级最高，必须照做）】'];
+    lines.push(`- 我方（${meName}）一步成五点：${fmt(scan.myWin)}`);
+    lines.push(`- 对手（${oppName}）一步成五点：${fmt(scan.oppWin)}`);
+    lines.push(`- 我方下一步可做活四的点：${fmt(scan.myOpen4)}`);
+    lines.push(`- 对手下一步可做活四的点：${fmt(scan.oppOpen4)}`);
+    if (scan.forced) {
+      const why = {
+        win: '我方可以一步成五，直接赢下比赛',
+        'block-win': '不堵对手下一步就成五',
+        open4: '下这里形成活四/双四/四三（对手挡不住），基本直接赢',
+        'block-open4': '对手下这里会形成活四/双四/四三，不抢先堵掉基本就输了',
+      }[scan.forcedType] || '';
+      const coord = coordOf(scan.forced.r, scan.forced.c);
+      lines.push(`>>> 本手强制落子：${coord}（${why}）。move 必须填 ${coord}，下别处会被系统自动纠正。`);
+    } else {
+      lines.push('>>> 本手没有强制点：请自己选最优的一手（优先做自己的活三/双三/冲四，或堵对手的活三），并确认目标点是空位。');
+    }
+    return lines.join('\n');
+  }
+
+  function buildBanterMessage({ side, result, round, totalRounds, oppLast }) {
+    const me = sideName(side);
+    const opp = side === 'black' ? '白方' : '黑方';
+    const isDraw = result?.winner === 'draw' || result?.winner === 'none';
+    const win = result?.winner === side;
+    const state = isDraw ? '这局和棋' : (win ? `你（${me}）赢了，对手（${opp}）输了` : `你（${me}）输了，对手（${opp}）赢了`);
+    const duty = isDraw
+      ? '说一句不服气、约下一局的话。'
+      : (win ? '你是胜利方：说一句挑衅/嘲讽对手的话（可以狂，但别骂人、别涉政涉黄）。' : '你是失败方：说一句回击/嘴硬的话（可以不服、可以约下一局，但别骂人、别涉政涉黄）。');
+    const lines = [`对局结束，${state}。现在进入「赛后互喷」环节，共 ${totalRounds} 轮，当前第 ${round} 轮。`];
+    if (oppLast) lines.push(`对手刚才说：「${oppLast}」。你要针对这句话回应。`);
+    lines.push(duty);
+    lines.push('只输出一条 JSON：{"say":"不超过40字的一句话"}');
+    return lines.join('\n');
+  }
+
+  function buildBanterFallback({ side, result, round }) {
+    const win = result?.winner === side;
+    const list = win
+      ? ['承让承让，回去再练两年吧。', '这棋盘还是我更熟。']
+      : ['别飘，下一局我让你先手。', '运气好而已，再来一局试试。'];
+    return list[(round - 1) % list.length];
   }
 
   function buildRetryMessage(reason, lastReply) {
@@ -325,8 +547,9 @@
 
   window.G = {
     SIZE, COLS, DEPTHS, depthInfo, emptyBoard, coordOf, parseCoord, sideColor, sideName,
-    boardText, checkWin, isBoardFull, fallbackMove, buildSystemPrompt, buildTurnMessage,
-    buildRetryMessage, cleanSay, parseReply, trimHistory, normalizeBaseUrl, isDashScope,
-    fetchModels, chatClient, chatBuiltin,
+    boardText, checkWin, isBoardFull, fallbackMove, heuristicMove, findWinPoints, findOpenFourPoints,
+    findThreatPoints, tacticalScan, buildTacticalHint, buildBanterMessage, buildBanterFallback,
+    buildSystemPrompt, buildTurnMessage, buildRetryMessage, cleanSay, parseReply, trimHistory,
+    normalizeBaseUrl, isDashScope, fetchModels, chatClient, chatBuiltin,
   };
 })();

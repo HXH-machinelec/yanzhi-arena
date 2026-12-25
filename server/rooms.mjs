@@ -9,6 +9,7 @@ import {
   SIZE, DEPTHS, depthInfo, coordOf, emptyBoard, sideColor, sideName,
   boardText, checkWin, isBoardFull, fallbackMove, buildSystemPrompt,
   buildTurnMessage, buildRetryMessage, parseReply, trimHistory,
+  heuristicMove, tacticalScan, buildBanterMessage, buildBanterFallback,
 } from './gomoku.mjs';
 
 export class HttpError extends Error {
@@ -20,7 +21,9 @@ export class HttpError extends Error {
 
 export const CONFIG_MS = 90000;   // 配置阶段：一分半
 export const TURN_MS = 30000;     // 每步思考限时：30 秒
-const PAUSE_MS = 1800;            // 每步之间的停顿（节奏放缓）
+const PAUSE_MS = 3600;            // 每步之间的停顿（节奏放缓）
+const BANTER_PAUSE_MS = 2600;     // 赛后互喷每条之间的停顿
+const BANTER_TURNS = 4;           // 赛后互喷：胜-负-胜-负 共两轮 4 条
 const ROOM_IDLE_MS = 3 * 3600 * 1000;
 
 const DEFAULT_MODELS = ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen3.5-plus', 'deepseek-v3.1'];
@@ -85,6 +88,8 @@ export function publicRoom(room, userId) {
       turn: g.turn,
       thinking: g.thinking,
       result: g.result,
+      phase: g.phase || 'moves',
+      banter: g.banter || [],
       startedAt: g.startedAt,
     } : null,
   };
@@ -369,6 +374,8 @@ function startGame(room) {
     },
     thinking: null,
     result: null,
+    phase: 'moves',
+    banter: [],
     startedAt: Date.now(),
   };
   touch(room);
@@ -388,16 +395,87 @@ function startGame(room) {
 
 async function runGame(room) {
   const signal = room.abort.signal;
-  while (room.status === 'playing') {
+  while (room.status === 'playing' && !room.game.result) {
     const side = room.game.turn;
     await playMove(room, side);
     if (room.status !== 'playing') break;
+    if (room.game.result) break;
     await sleep(PAUSE_MS, signal);
     if (room.status !== 'playing') break;
     room.game.turn = side === 'black' ? 'white' : 'black';
     touch(room);
     emit(room);
   }
+  if (room.status === 'playing' && room.game.result) {
+    await runBanter(room);
+  }
+}
+
+/** 赛后互喷：胜方挑衅 → 败方回应 → 胜方再补刀 → 败方最后嘴硬（和棋则黑白轮流），说完才算真正结束 */
+async function runBanter(room) {
+  const g = room.game;
+  const signal = room.abort.signal;
+  const result = g.result;
+  let order;
+  if (result.winner === 'black' || result.winner === 'white') {
+    const w = result.winner;
+    const l = w === 'black' ? 'white' : 'black';
+    order = [w, l, w, l];
+  } else {
+    order = ['black', 'white', 'black', 'white'];
+  }
+  g.phase = 'banter';
+  g.banter = [];
+  touch(room);
+  emit(room);
+
+  for (let i = 0; i < BANTER_TURNS; i += 1) {
+    if (room.status !== 'playing') return;
+    const side = order[i];
+    const round = Math.floor(i / 2) + 1;
+    const cfg = effectiveCfg(room, side);
+    const hist = g.history[side];
+    const oppLast = g.banter.length ? g.banter[g.banter.length - 1].text : '';
+    const q = buildBanterMessage({ side, result, round, totalRounds: 2, oppLast });
+
+    g.thinking = { side, startedAt: Date.now(), deadline: Date.now() + TURN_MS, banter: true };
+    touch(room);
+    emit(room);
+
+    let text = '';
+    try {
+      const out = await chatStream({
+        baseUrl: room.api.baseUrl,
+        apiKey: room.api.apiKey,
+        model: cfg.model,
+        messages: trimHistory([...hist, { role: 'user', content: q }]),
+        depth: cfg.depth,
+        timeoutMs: 25000,
+        signal: room.abort?.signal,
+      });
+      const content = out.content || '';
+      const p = parseReply(content);
+      text = p.say || String(content).replace(/```(?:json)?/gi, ' ').replace(/["{}]/g, ' ').replace(/^\s*say\s*[:：]\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+      hist.push({ role: 'user', content: q });
+      hist.push({ role: 'assistant', content: content || '(空)' });
+    } catch (e) {
+      if (room.status !== 'playing') return;
+    }
+    if (!text) text = buildBanterFallback({ side, result, round });
+
+    g.banter.push({ by: side, text: text.slice(0, 40), round, ts: Date.now() });
+    g.thinking = null;
+    touch(room);
+    emit(room);
+    if (i < BANTER_TURNS - 1) await sleep(BANTER_PAUSE_MS, signal);
+  }
+
+  if (room.status !== 'playing') return;
+  g.phase = 'done';
+  room.status = 'finished';
+  touch(room);
+  emit(room);
+  saveMatch(room);
 }
 
 async function playMove(room, side) {
@@ -466,35 +544,41 @@ async function playMove(room, side) {
   let say = parsed?.say || '';
   let fallback = false;
   if (!mv || g.board[mv.r * SIZE + mv.c] !== 0) {
-    mv = fallbackMove(g.board);
+    mv = heuristicMove(g.board, side);
     fallback = true;
     if (hadError) say = '（我这边卡了一下，先随手一子）';
     else if (!say) say = '随手一子。';
+  }
+  // 强制手校验：成五 / 堵对手成五 / 做活四 / 堵对手活四 —— 模型下错位置时由程序纠正
+  let corrected = false;
+  const scan = tacticalScan(g.board, side);
+  if (scan.forced && (scan.forced.r !== mv.r || scan.forced.c !== mv.c)) {
+    mv = scan.forced;
+    corrected = true;
+    if (!say) say = '这一手必须下这里。';
   }
 
   // 写入棋盘与历史
   g.board[mv.r * SIZE + mv.c] = color;
   const coord = coordOf(mv.r, mv.c);
-  g.moves.push({ r: mv.r, c: mv.c, coord, color, by: side, say, fallback, model: cfg.model, ts: Date.now() });
+  g.moves.push({ r: mv.r, c: mv.c, coord, color, by: side, say, fallback, corrected, model: cfg.model, ts: Date.now() });
   hist.push({ role: 'user', content: userMsg });
   hist.push({ role: 'assistant', content: replyRaw || '(空)' });
 
-  // 胜负判定
+  // 胜负判定（结束后先进入赛后互喷环节，互喷完才真正 finished）
   const line = checkWin(g.board, mv.r, mv.c, color);
   if (line) {
     g.result = { winner: side, reason: 'five', line, winCoord: coord };
-    room.status = 'finished';
   } else if (isBoardFull(g.board)) {
     g.result = { winner: 'draw', reason: 'full' };
-    room.status = 'finished';
   }
   g.thinking = null;
+  if (g.result) {
+    g.phase = 'banter';
+    g.banter = [];
+  }
   touch(room);
   emit(room);
-
-  if (room.status === 'finished') {
-    saveMatch(room);
-  }
 }
 
 function saveMatch(room) {

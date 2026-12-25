@@ -28,8 +28,49 @@
     });
   }
 
-  function depthSelectHtml(sel) {
-    return G.DEPTHS.map((d) => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.label)}</option>`).join('');
+  const PACE_MS = 3600;        // 每步之间的停顿（放慢节奏）
+  const BANTER_PAUSE_MS = 2600; // 赛后互喷每条之间的停顿
+  const DEPTH_SHORT = { off: '不思考', low: '轻度思考', mid: '标准思考', high: '深度思考' };
+
+  function depthPillsHtml(name, sel = 'off') {
+    return G.DEPTHS.map((d) => `<label><input type="radio" name="${name}" value="${d.id}"${d.id === sel ? ' checked' : ''}>${DEPTH_SHORT[d.id] || esc(d.label)}</label>`).join('');
+  }
+  function getPill(name, fallback = 'off') {
+    return document.querySelector(`input[name="${name}"]:checked`)?.value || fallback;
+  }
+  function setPill(name, val) {
+    const all = document.querySelectorAll(`input[name="${name}"]`);
+    let found = false;
+    all.forEach((el) => { el.checked = el.value === val; if (el.checked) found = true; });
+    if (!found && all[0]) all[0].checked = true;
+  }
+  function setPillDisabled(name, flag) {
+    document.querySelectorAll(`input[name="${name}"]`).forEach((el) => { el.disabled = !!flag; });
+  }
+
+  /** 手机端：让对弈界面一屏装下（棋盘 + 侧栏不出滚动条），通过 --board-size 控制棋盘大小 */
+  function fitArena() {
+    const root = document.documentElement;
+    if (window.innerWidth > 880) { root.style.removeProperty('--board-size'); return; }
+    let arena = null;
+    if (S.tab === 'solo' && S.solo) arena = $('#soloArena');
+    else if (S.tab === 'online' && S.room && (S.room.status === 'playing' || S.room.status === 'finished')) arena = $('#rvArena');
+    if (!arena || arena.classList.contains('hidden')) return;
+    const rect = arena.getBoundingClientRect();
+    const availH = window.innerHeight - rect.top - 8;
+    // 侧栏（玩家卡 + 状态栏 + 聊天）至少留这么多高度
+    const sideMin = Math.min(310, Math.max(220, window.innerHeight * 0.38));
+    const size = Math.max(200, Math.min(rect.width, availH - sideMin - 8));
+    root.style.setProperty('--board-size', Math.floor(size) + 'px');
+  }
+  window.addEventListener('resize', () => setTimeout(fitArena, 30));
+  window.addEventListener('orientationchange', () => setTimeout(fitArena, 200));
+
+  function setArenaClass(on) {
+    const was = document.body.classList.contains('in-arena');
+    document.body.classList.toggle('in-arena', !!on);
+    if (on && !was) { try { window.scrollTo(0, 0); } catch {} }
+    if (!on) document.documentElement.style.removeProperty('--board-size');
   }
 
   function fillDatalist(el, list) {
@@ -37,6 +78,10 @@
   }
 
   function statusTextFor(st) {
+    if (st.phase === 'banter') {
+      if (st.thinking) return `赛后互喷环节 · ${G.sideName(st.thinking.side)}发言中…`;
+      return '赛后互喷环节…';
+    }
     if (st.result) {
       const w = st.result.winner;
       if (w === 'draw') return '和棋，棋盘下满了';
@@ -97,19 +142,21 @@
     }).join('');
   }
 
-  function renderChat(el, moves) {
+  function renderChat(el, moves, banter = []) {
     if (!moves.length) {
       el.innerHTML = '<div class="empty">还没有人说话，落子时会互相聊一句…</div>';
       return;
     }
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-    el.innerHTML = moves.map((m, i) => `<div class="msg ${m.by}"><b>${m.by === 'black' ? '⚫ 黑方' : '⚪ 白方'}</b> 第${i + 1}手
+    const moveHtml = moves.map((m, i) => `<div class="msg ${m.by}"><b>${m.by === 'black' ? '⚫ 黑方' : '⚪ 白方'}</b> 第${i + 1}手
       <span class="mv">${esc(m.coord)}</span>：${esc(m.say || '（没说话）')}</div>`).join('');
+    const banterHtml = (banter || []).map((b) => `<div class="msg banter ${b.by}"><b>${b.by === 'black' ? '⚫ 黑方' : '⚪ 白方'}</b> <span class="mv">赛后互喷</span>：${esc(b.text || '')}</div>`).join('');
+    el.innerHTML = moveHtml + banterHtml;
     if (atBottom) el.scrollTop = el.scrollHeight;
   }
 
   function renderResult(el, st, { solo, players }) {
-    if (!st.result) { el.innerHTML = ''; return; }
+    if (!st.result || st.phase === 'banter') { el.innerHTML = ''; return; }
     const r = st.result;
     let title = r.winner === 'draw' ? '和棋' : r.winner === 'none' ? '对局中止' : `${G.sideName(r.winner)}获胜 🏆`;
     let sub = '';
@@ -145,7 +192,7 @@
         clearInterval(S.bubbleTimers[key + side]);
         el.classList.remove('caret');
       }
-    }, 55);
+    }, 75);
   }
 
   function maybeTypewrite(container, moves, key) {
@@ -170,8 +217,8 @@
     }
     $('#soloBlackModel').value = DQ.store.get('solo_bm', '') || 'qwen-plus';
     $('#soloWhiteModel').value = DQ.store.get('solo_wm', '') || 'qwen-plus';
-    $('#soloBlackDepth').value = DQ.store.get('solo_bd', 'off');
-    $('#soloWhiteDepth').value = DQ.store.get('solo_wd', 'off');
+    setPill('solo_bd', DQ.store.get('solo_bd', 'off'));
+    setPill('solo_wd', DQ.store.get('solo_wd', 'off'));
     $('#soloBlackPrompt').value = DQ.store.get('solo_bp', '');
     $('#soloWhitePrompt').value = DQ.store.get('solo_wp', '');
     const mode = DQ.store.get('solo_api_mode', 'own') === 'builtin' ? 'builtin' : 'own';
@@ -231,8 +278,8 @@
     else DQ.store.set('solo_key', '');
     DQ.store.set('solo_bm', $('#soloBlackModel').value.trim());
     DQ.store.set('solo_wm', $('#soloWhiteModel').value.trim());
-    DQ.store.set('solo_bd', $('#soloBlackDepth').value);
-    DQ.store.set('solo_wd', $('#soloWhiteDepth').value);
+    DQ.store.set('solo_bd', getPill('solo_bd'));
+    DQ.store.set('solo_wd', getPill('solo_wd'));
     DQ.store.set('solo_bp', $('#soloBlackPrompt').value);
     DQ.store.set('solo_wp', $('#soloWhitePrompt').value);
   }
@@ -269,8 +316,8 @@
     if (!bm || !wm) return DQ.toast('请给黑方、白方各填一个模型名');
     saveSoloSettings();
     const cfg = {
-      black: { model: bm, depth: $('#soloBlackDepth').value, prompt: $('#soloBlackPrompt').value.trim() },
-      white: { model: wm, depth: $('#soloWhiteDepth').value, prompt: $('#soloWhitePrompt').value.trim() },
+      black: { model: bm, depth: getPill('solo_bd'), prompt: $('#soloBlackPrompt').value.trim() },
+      white: { model: wm, depth: getPill('solo_wd'), prompt: $('#soloWhitePrompt').value.trim() },
     };
     S.solo = {
       running: true,
@@ -281,6 +328,8 @@
       turn: 'black',
       thinking: null,
       result: null,
+      phase: 'moves',
+      banter: [],
       history: {
         black: [{ role: 'system', content: G.buildSystemPrompt('black', cfg.black.prompt) }],
         white: [{ role: 'system', content: G.buildSystemPrompt('white', cfg.white.prompt) }],
@@ -293,7 +342,9 @@
     else G.fetchModels({ baseUrl, apiKey, timeoutMs: 10000 }).then((list) => { if (list.length) fillDatalist($('#soloModelList'), list); }).catch(() => {});
     $('#soloSetup').classList.add('hidden');
     $('#soloArenaWrap').classList.remove('hidden');
+    setArenaClass(true);
     renderSolo();
+    fitArena();
     runSolo();
   }
 
@@ -304,6 +355,7 @@
     S.soloAbort = null;
     $('#soloArenaWrap').classList.add('hidden');
     $('#soloSetup').classList.remove('hidden');
+    setArenaClass(false);
   }
 
   function soloPlayers() {
@@ -321,7 +373,7 @@
     renderBoard($('#soloBoard'), s.board, { last: s.moves[s.moves.length - 1], winLine: s.result?.line });
     renderCards($('#soloSideCards'), s, players);
     $('#soloStatusText').textContent = statusTextFor(s);
-    renderChat($('#soloChat'), s.moves);
+    renderChat($('#soloChat'), s.moves, s.banter);
     renderResult($('#soloResult'), s, { solo: true, players });
     maybeTypewrite($('#soloSideCards'), s.moves, 'solo');
   }
@@ -329,15 +381,70 @@
   async function runSolo() {
     const s = S.solo;
     const signal = S.soloAbort.signal;
-    while (s.running) {
+    while (s.running && !s.result) {
       const side = s.turn;
       await soloMove(side);
       if (!s.running) break;
-      await sleep(1800, signal);
+      if (s.result) break;
+      await sleep(PACE_MS, signal);
       if (!s.running) break;
       s.turn = side === 'black' ? 'white' : 'black';
       renderSolo();
     }
+    if (s.running && s.result) await runSoloBanter(s);
+    if (S.solo === s) {
+      s.running = false;
+      renderSolo();
+    }
+  }
+
+  /** 赛后互喷：胜方挑衅 → 败方回应 → 胜方补刀 → 败方嘴硬（和棋则黑白轮流） */
+  async function runSoloBanter(s) {
+    const signal = S.soloAbort?.signal;
+    const result = s.result;
+    let order;
+    if (result.winner === 'black' || result.winner === 'white') {
+      const w = result.winner;
+      const l = w === 'black' ? 'white' : 'black';
+      order = [w, l, w, l];
+    } else {
+      order = ['black', 'white', 'black', 'white'];
+    }
+    s.phase = 'banter';
+    s.banter = [];
+    renderSolo();
+    for (let i = 0; i < order.length; i += 1) {
+      if (!s.running || S.solo !== s) return;
+      const side = order[i];
+      const round = Math.floor(i / 2) + 1;
+      const cfg = s.cfg[side];
+      const hist = s.history[side];
+      const oppLast = s.banter.length ? s.banter[s.banter.length - 1].text : '';
+      const q = G.buildBanterMessage({ side, result, round, totalRounds: 2, oppLast });
+      s.thinking = { side, startedAt: Date.now(), deadline: Date.now() + 30000, banter: true };
+      renderSolo();
+      let text = '';
+      try {
+        const msgs = G.trimHistory([...hist, { role: 'user', content: q }]);
+        const content = s.api.useBuiltin
+          ? await G.chatBuiltin({ model: cfg.model, messages: msgs, depth: cfg.depth, timeoutMs: 25000, signal })
+          : await G.chatClient({ baseUrl: s.api.baseUrl, apiKey: s.api.apiKey, model: cfg.model, messages: msgs, depth: cfg.depth, timeoutMs: 25000, signal });
+        const p = G.parseReply(content);
+        text = p.say || String(content).replace(/```(?:json)?/gi, ' ').replace(/["{}]/g, ' ').replace(/^\s*say\s*[:：]\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+        hist.push({ role: 'user', content: q });
+        hist.push({ role: 'assistant', content: content || '(空)' });
+      } catch (e) {
+        if (!s.running || S.solo !== s) return;
+      }
+      if (!text) text = G.buildBanterFallback({ side, result, round });
+      s.banter.push({ by: side, text: text.slice(0, 40), round });
+      s.thinking = null;
+      renderSolo();
+      if (i < order.length - 1) await sleep(BANTER_PAUSE_MS, signal);
+    }
+    if (!s.running || S.solo !== s) return;
+    s.phase = 'done';
+    renderSolo();
   }
 
   async function soloMove(side) {
@@ -400,14 +507,22 @@
     let say = parsed?.say || '';
     let fallback = false;
     if (!mv || s.board[mv.r * G.SIZE + mv.c] !== 0) {
-      mv = G.fallbackMove(s.board);
+      mv = G.heuristicMove(s.board, side);
       fallback = true;
-      if (hadError) say = `（卡了一下：${note.slice(0, 26)}，先随手一子）`;
-      else if (!say) say = '随手一子。';
+      if (hadError) say = `（卡了一下：${note.slice(0, 26)}，先下最稳的一手）`;
+      else if (!say) say = '这一手不错。';
+    }
+    // 强制手校验：成五 / 堵对手成五 / 做活四 / 堵对手活四 —— 模型下错位置时由程序纠正
+    let corrected = false;
+    const scan = G.tacticalScan(s.board, side);
+    if (scan.forced && (scan.forced.r !== mv.r || scan.forced.c !== mv.c)) {
+      mv = scan.forced;
+      corrected = true;
+      if (!say) say = '这一手必须下这里。';
     }
 
     s.board[mv.r * G.SIZE + mv.c] = color;
-    s.moves.push({ r: mv.r, c: mv.c, coord: G.coordOf(mv.r, mv.c), color, by: side, say, fallback });
+    s.moves.push({ r: mv.r, c: mv.c, coord: G.coordOf(mv.r, mv.c), color, by: side, say, fallback, corrected });
     hist.push({ role: 'user', content: userMsg });
     hist.push({ role: 'assistant', content: replyRaw || '(空)' });
 
@@ -415,7 +530,7 @@
     if (line) s.result = { winner: side, reason: 'five', line };
     else if (G.isBoardFull(s.board)) s.result = { winner: 'draw', reason: 'full' };
     s.thinking = null;
-    if (s.result) s.running = false;
+    if (s.result) { s.phase = 'banter'; s.banter = []; }
     renderSolo();
   }
 
@@ -538,6 +653,7 @@
     S.room = null;
     S.roomId = '';
     S.cfgSeeded = '';
+    setArenaClass(false);
     onlineInit();
   }
 
@@ -590,7 +706,13 @@
 
     if (room.status === 'configuring') updateConfigPanel(room);
 
-    if (room.status === 'playing' || room.status === 'finished') renderRoomArena(room);
+    if (room.status === 'playing' || room.status === 'finished') {
+      if (room.status === 'playing' && room.game && room.game.phase === 'banter') setArenaClass(true);
+      else setArenaClass(S.tab === 'online');
+      renderRoomArena(room);
+    } else {
+      setArenaClass(false);
+    }
 
     if (room.status === 'closed') {
       $('#rvClosedReason').textContent = room.closeReason || '房间已关闭';
@@ -609,18 +731,18 @@
     if (S.cfgSeeded !== room.id) {
       S.cfgSeeded = room.id;
       $('#cfgModel').value = my.model || '';
-      $('#cfgDepth').value = my.depth || 'off';
+      setPill('cfg_depth', my.depth || 'off');
       $('#cfgPrompt').value = my.prompt || '';
     }
 
     const lockedByMode = promptWar && role === 'guest';
     $('#cfgModel').disabled = lockedByMode || !!my.confirmed;
-    $('#cfgDepth').disabled = lockedByMode || !!my.confirmed;
+    setPillDisabled('cfg_depth', lockedByMode || !!my.confirmed);
     $('#cfgPrompt').disabled = !!my.confirmed;
     $('#cfgLockedNote').classList.toggle('hidden', !lockedByMode);
     if (lockedByMode || (promptWar && role === 'host' && my.confirmed)) {
       $('#cfgModel').value = host.model;
-      $('#cfgDepth').value = host.depth;
+      setPill('cfg_depth', host.depth);
     }
 
     $('#rvConfirmBtn').disabled = !!my.confirmed;
@@ -643,7 +765,7 @@
     if (!(room.mode === 'prompt-war' && role === 'guest')) {
       const m = $('#cfgModel').value.trim();
       if (m) body.model = m;
-      body.depth = $('#cfgDepth').value;
+      body.depth = getPill('cfg_depth');
     }
     const btn = $('#rvConfirmBtn');
     btn.disabled = true;
@@ -670,9 +792,10 @@
     renderBoard($('#rvBoard'), g.board, { last: g.moves[g.moves.length - 1], winLine: g.result?.line });
     renderCards($('#rvSideCards'), g, players);
     $('#rvStatusText').textContent = statusTextFor(g);
-    renderChat($('#rvChat'), g.moves);
+    renderChat($('#rvChat'), g.moves, g.banter || []);
     renderResult($('#rvResult'), g, { solo: false, players });
     maybeTypewrite($('#rvSideCards'), g.moves, 'room');
+    fitArena();
   }
 
   async function toggleReady() {
@@ -737,7 +860,9 @@
     $$('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === S.tab));
     $('#soloPanel').classList.toggle('hidden', S.tab !== 'solo');
     $('#onlinePanel').classList.toggle('hidden', S.tab !== 'online');
+    setArenaClass(S.tab === 'solo' ? !!(S.solo && S.solo.running) : !!(S.room && (S.room.status === 'playing' || S.room.status === 'finished')));
     if (S.tab === 'online') onlineInit();
+    setTimeout(fitArena, 50);
     try { history.replaceState(null, '', S.tab === 'online' ? '?tab=online' : location.pathname); } catch {}
   }
 
@@ -750,9 +875,9 @@
 
   function bind() {
     $$('.tabs button').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
-    $('#soloBlackDepth').innerHTML = depthSelectHtml('off');
-    $('#soloWhiteDepth').innerHTML = depthSelectHtml('off');
-    $('#cfgDepth').innerHTML = depthSelectHtml('off');
+    $('#soloBlackDepth').innerHTML = depthPillsHtml('solo_bd');
+    $('#soloWhiteDepth').innerHTML = depthPillsHtml('solo_wd');
+    $('#cfgDepth').innerHTML = depthPillsHtml('cfg_depth');
     loadSoloSettings();
     $('#soloStartBtn').onclick = soloStart;
     $('#soloBackBtn').onclick = soloStop;

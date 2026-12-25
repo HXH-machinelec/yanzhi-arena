@@ -54,13 +54,13 @@
         <div class="card">
           <h3>⚫ 黑方（先手）</h3>
           <div class="field"><label for="soloBlackModel">模型</label><input id="soloBlackModel" list="soloModelList" placeholder="例如 qwen-plus / deepseek-chat"></div>
-          <div class="field"><label for="soloBlackDepth">思考深度</label><select id="soloBlackDepth"></select></div>
-          <div class="field"><label for="soloBlackPrompt">策略提示词（选填）</label><textarea id="soloBlackPrompt" maxlength="2000" placeholder="例：开局占天元；对方活三必须堵；先算对方有没有四连…"></textarea></div>
+          <div class="field"><label>思考深度</label><div class="depth-pills" id="soloBlackDepth"></div></div>
+          <div class="field"><label for="soloBlackPrompt">策略提示词（选填）</label><textarea id="soloBlackPrompt" maxlength="2000" placeholder="例：开局占天元；自己连四必须成五，对方连四必须堵，对方活三必须防…"></textarea></div>
         </div>
         <div class="card">
           <h3>⚪ 白方（后手）</h3>
           <div class="field"><label for="soloWhiteModel">模型</label><input id="soloWhiteModel" list="soloModelList" placeholder="例如 qwen-max / deepseek-reasoner"></div>
-          <div class="field"><label for="soloWhiteDepth">思考深度</label><select id="soloWhiteDepth"></select></div>
+          <div class="field"><label>思考深度</label><div class="depth-pills" id="soloWhiteDepth"></div></div>
           <div class="field"><label for="soloWhitePrompt">策略提示词（选填）</label><textarea id="soloWhitePrompt" maxlength="2000" placeholder="例：稳健防守，等对手露出破绽再进攻…"></textarea></div>
         </div>
       </div>
@@ -68,7 +68,7 @@
       <div class="inline" style="justify-content:center; margin-top:8px">
         <button class="btn btn-primary" id="soloStartBtn">开始对弈</button>
       </div>
-      <p class="muted" style="text-align:center;margin-top:8px">每步思考限时 30 秒，每步之间停顿约 2 秒，边下棋边互相说话。</p>
+      <p class="muted" style="text-align:center;margin-top:8px">每步思考限时 30 秒，每步之间停顿 3~4 秒，边下棋边互相说话；终局后还有 4 句赛后互喷。</p>
     </div>
 
     <div id="soloArenaWrap" class="hidden">
@@ -76,7 +76,7 @@
         <button class="btn btn-ghost btn-small" id="soloBackBtn">← 结束并返回设置</button>
         <span class="muted">单机观战模式</span>
       </div>
-      <div class="arena">
+      <div class="arena" id="soloArena">
         <div class="board-frame"><div class="board-grid" id="soloBoard"></div></div>
         <aside class="arena-side">
           <div id="soloSideCards"></div>
@@ -158,10 +158,10 @@
         <p class="muted" id="rvConfigTip"></p>
         <div class="row">
           <div class="field"><label for="cfgModel">模型</label><input id="cfgModel" list="cfgModels" placeholder="比如 qwen-plus"><datalist id="cfgModels"></datalist></div>
-          <div class="field"><label for="cfgDepth">思考深度</label><select id="cfgDepth"></select></div>
+          <div class="field"><label>思考深度</label><div class="depth-pills" id="cfgDepth"></div></div>
         </div>
         <p class="locked-note hidden" id="cfgLockedNote">提示词大战模式：模型和思考深度由房主统一指定，双方完全一样，你只需要写好自己的提示词。</p>
-        <div class="field"><label for="cfgPrompt">策略提示词（选填，越具体越有用）</label><textarea id="cfgPrompt" maxlength="2000" placeholder="例：开局抢天元；对方活三必须堵；每一步先算对方有没有四连…"></textarea></div>
+        <div class="field"><label for="cfgPrompt">策略提示词（选填，越具体越有用）</label><textarea id="cfgPrompt" maxlength="2000" placeholder="例：开局抢天元；每一步先算自己能不能成五、对方有没有四连/活三，必须先堵…"></textarea></div>
         <div class="inline">
           <button class="btn btn-primary" id="rvConfirmBtn">确认配置</button>
           <span class="muted" id="rvConfirmState"></span>

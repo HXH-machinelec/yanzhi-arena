@@ -485,3 +485,118 @@ table.users .u-email { font-family: var(--mono); font-size: 12px; }
 .switch input:checked + span { background: var(--jade); }
 .switch input:checked + span::before { transform: translateX(17px); }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+/* ---------- 思考深度按钮组（替代原生 select，避免 iOS 聚焦放大） ---------- */
+.depth-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.depth-pills label {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  padding: 7px 13px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: rgba(255, 254, 249, .85);
+  font-size: 13px; font-weight: 600; color: var(--ink-soft);
+  cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.depth-pills input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.depth-pills label:has(input:checked) { background: var(--ink); color: #f9efd9; border-color: var(--ink); }
+.depth-pills label:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+
+/* ---------- 回合切换高亮动画 ---------- */
+@keyframes turnGlow {
+  0% { box-shadow: 0 0 0 0 rgba(181, 138, 70, .7), var(--shadow-card); transform: translateY(-2px); }
+  100% { box-shadow: 0 0 0 10px rgba(181, 138, 70, 0), var(--shadow-card); transform: translateY(0); }
+}
+.player-card.active { animation: turnGlow .9s ease-out; }
+
+/* ---------- 赛后互喷气泡 ---------- */
+.chat-feed .msg.banter {
+  padding: 4px 8px; border-radius: 8px;
+  background: rgba(181, 138, 70, .12); border-left: 3px solid var(--gold);
+}
+
+/* ---------- 手机端：输入控件 16px 防 iOS 自动放大 ---------- */
+@media (max-width: 880px) {
+  input, select, textarea,
+  .field input, .field select, .field textarea, .input { font-size: 16px !important; }
+}
+
+/* ---------- 手机端：对弈界面一屏装下、页面不滚动 ---------- */
+@media (max-width: 880px) {
+  body.in-arena { height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
+  body.in-arena .topbar { flex: 0 0 auto; padding: 6px 10px; position: static; }
+  body.in-arena .topbar .brand { font-size: 16px; }
+  body.in-arena .topbar .brand small { display: none; }
+  body.in-arena .topbar .btn { padding: 4px 10px; font-size: 12px; }
+  body.in-arena .page-main {
+    flex: 1 1 auto; min-height: 0; width: 100%;
+    padding: 6px 10px 8px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  body.in-arena .tabs { display: none; }
+  body.in-arena #soloPanel, body.in-arena #onlinePanel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.in-arena #soloArenaWrap, body.in-arena #roomView { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.in-arena #soloArenaWrap > .inline { margin-bottom: 4px !important; gap: 6px; }
+  body.in-arena #soloArenaWrap > .inline .muted { display: none; }
+  body.in-arena .room-head { margin-bottom: 6px; gap: 6px; flex-wrap: nowrap; }
+  body.in-arena .room-head .invite-box,
+  body.in-arena #rvApiMeta,
+  body.in-arena #rvMode,
+  body.in-arena .seat-row { display: none; }
+  body.in-arena .room-head .btn { padding: 4px 10px; font-size: 12px; }
+  body.in-arena .timer-badge { font-size: 14px; padding: 2px 9px; }
+
+  body.in-arena .arena {
+    flex: 1; min-height: 0;
+    display: flex; flex-direction: column; gap: 8px;
+    align-items: stretch;
+  }
+  body.in-arena .board-frame {
+    flex: 0 0 auto;
+    width: var(--board-size, 100%); height: var(--board-size, auto);
+    margin: 0 auto; padding: 6px; border-radius: 11px;
+    align-self: center;
+  }
+  body.in-arena .board-grid { font-size: clamp(7px, calc(var(--board-size, 360px) / 28), 12px); }
+  body.in-arena .arena-side { flex: 1; min-height: 0; gap: 5px; }
+  body.in-arena .player-card { padding: 5px 9px; border-radius: 11px; }
+  body.in-arena .player-card .pc-head { gap: 7px; }
+  body.in-arena .avatar { width: 24px; height: 24px; border-radius: 7px; }
+  body.in-arena .avatar.letter { font-size: 12px; }
+  body.in-arena .pc-name { font-size: 13px; }
+  body.in-arena .pc-meta { font-size: 11px; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.in-arena .pc-status { font-size: 11px; }
+  body.in-arena .bubble {
+    margin-top: 4px; padding: 4px 9px; min-height: 0;
+    font-size: 12.5px; line-height: 1.4;
+    max-height: 2.95em; overflow: hidden;
+    border-radius: 3px 10px 10px 10px;
+  }
+  body.in-arena .status-bar { padding: 5px 10px; font-size: 12px; border-radius: 10px; }
+  body.in-arena .chat-feed {
+    flex: 1; min-height: 48px; max-height: none;
+    padding: 6px 8px; font-size: 12px; gap: 4px;
+    border-radius: 11px;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+  body.in-arena .chat-feed .msg.banter { padding: 3px 6px; }
+  body.in-arena .result-banner { padding: 6px 10px; border-radius: 11px; flex: 0 0 auto; }
+  body.in-arena .result-banner h3 { font-size: 15px; margin: 0; letter-spacing: 1px; }
+  body.in-arena .result-banner .rb-meta { display: none; }
+  body.in-arena .result-banner .rb-actions { margin-top: 4px; gap: 6px; }
+  body.in-arena .result-banner .btn { padding: 4px 10px; font-size: 12px; }
+  body.in-arena #soloResult, body.in-arena #rvResult { flex: 0 0 auto; }
+}
+
+/* ---------- 小屏手机（高度 ≤ 720）：对弈界面再压一层，保证终局横幅也在一屏内 ---------- */
+@media (max-width: 880px) and (max-height: 720px) {
+  body.in-arena .player-card { padding: 4px 8px; }
+  body.in-arena .pc-meta { display: none; }
+  body.in-arena .bubble { max-height: 1.55em; font-size: 12px; padding: 3px 8px; margin-top: 3px; }
+  body.in-arena .avatar { width: 22px; height: 22px; }
+  body.in-arena .status-bar { padding: 3px 8px; font-size: 11px; }
+  body.in-arena .chat-feed { min-height: 34px; font-size: 11.5px; padding: 4px 7px; }
+  body.in-arena .result-banner { padding: 5px 9px; }
+  body.in-arena .result-banner h3 { font-size: 14px; }
+  body.in-arena .result-banner .rb-actions { margin-top: 3px; }
+  body.in-arena .result-banner .rb-actions .btn { padding: 3px 9px; font-size: 11px; }
+  body.in-arena .arena { gap: 6px; }
+  body.in-arena .arena-side { gap: 4px; }
+}
