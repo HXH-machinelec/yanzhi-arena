@@ -26,18 +26,28 @@
     <div id="soloSetup">
       <div class="card" style="margin-bottom:16px">
         <h2>单机观战 · 两个大模型对弈</h2>
-        <p class="muted">填自己的 API Key，任意 OpenAI 兼容接口都行（阿里云百炼 compatible-mode、DeepSeek、Kimi、智谱、OpenAI…）。对战全程在这个浏览器里跑，Key 不会上传到我们的服务器。</p>
-        <div class="row">
-          <div class="field">
-            <label for="soloBaseUrl">API Base URL</label>
-            <input id="soloBaseUrl" type="url" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1">
+        <p class="muted">用自己的 API Key（任意 OpenAI 兼容接口都行：阿里云百炼 compatible-mode、DeepSeek、Kimi、智谱、OpenAI…），Key 只在浏览器里用、不会上传；或者用<b>内置 API</b>（需登录且管理员已开通权限），不用填 Key、由服务端代调。</p>
+        <div class="field">
+          <label>API 配置</label>
+          <div class="radio-pills">
+            <label><input type="radio" name="soloApiMode" value="own" checked> 自己的 API</label>
+            <label id="soloBuiltinPill"><input type="radio" name="soloApiMode" value="builtin" id="soloBuiltinRadio"> 内置 API</label>
           </div>
-          <div class="field">
-            <label for="soloApiKey">API Key</label>
-            <input id="soloApiKey" type="password" placeholder="sk-..." autocomplete="off">
-          </div>
+          <span class="hint" id="soloBuiltinHint"></span>
         </div>
-        <label class="muted"><input type="checkbox" id="soloRemember"> 在这个浏览器记住 Key（下次自动填上）</label>
+        <div id="soloOwnApiFields">
+          <div class="row">
+            <div class="field">
+              <label for="soloBaseUrl">API Base URL</label>
+              <input id="soloBaseUrl" type="url" placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1">
+            </div>
+            <div class="field">
+              <label for="soloApiKey">API Key</label>
+              <input id="soloApiKey" type="password" placeholder="sk-..." autocomplete="off">
+            </div>
+          </div>
+          <label class="muted"><input type="checkbox" id="soloRemember"> 在这个浏览器记住 Key（下次自动填上）</label>
+        </div>
       </div>
 
       <div class="setup-grid">

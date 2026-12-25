@@ -174,9 +174,58 @@
     $('#soloWhiteDepth').value = DQ.store.get('solo_wd', 'off');
     $('#soloBlackPrompt').value = DQ.store.get('solo_bp', '');
     $('#soloWhitePrompt').value = DQ.store.get('solo_wp', '');
+    const mode = DQ.store.get('solo_api_mode', 'own') === 'builtin' ? 'builtin' : 'own';
+    const radio = document.querySelector(`input[name="soloApiMode"][value="${mode}"]`);
+    if (radio) radio.checked = true;
+  }
+
+  function soloApiMode() {
+    return document.querySelector('input[name="soloApiMode"]:checked')?.value || 'own';
+  }
+
+  function soloUseBuiltin() {
+    return soloApiMode() === 'builtin' && !!(S.user && S.user.allowBuiltin);
+  }
+
+  let soloBuiltinModels = [];
+  async function loadSoloBuiltinModels(force = false) {
+    if (soloBuiltinModels.length && !force) return soloBuiltinModels;
+    try {
+      const d = await DQ.api('/api/builtin/models');
+      soloBuiltinModels = d.models || [];
+      fillDatalist($('#soloModelList'), soloBuiltinModels);
+      const cur = [$('#soloBlackModel').value.trim(), $('#soloWhiteModel').value.trim()];
+      // 之前填的模型不在内置列表里时，换成列表里的默认模型
+      if (soloBuiltinModels.length && !soloBuiltinModels.includes(cur[0])) $('#soloBlackModel').value = soloBuiltinModels[0];
+      if (soloBuiltinModels.length && !soloBuiltinModels.includes(cur[1])) $('#soloWhiteModel').value = soloBuiltinModels[Math.min(1, soloBuiltinModels.length - 1)];
+    } catch (e) {
+      DQ.toast(e.message || '拉取内置模型列表失败', 3500);
+    }
+    return soloBuiltinModels;
+  }
+
+  function renderSoloApiMode() {
+    const allow = !!(S.user && S.user.allowBuiltin);
+    const radio = $('#soloBuiltinRadio');
+    const pill = $('#soloBuiltinPill');
+    const hint = $('#soloBuiltinHint');
+    if (!radio || !pill || !hint) return;
+    radio.disabled = !allow;
+    pill.style.opacity = allow ? '' : '.5';
+    if (!S.user) hint.innerHTML = '内置 API 只有登录且被管理员开通「内置 API 权限」的账号才能用。<a href="/">去大厅登录</a>';
+    else if (!allow) hint.textContent = '你的账号还没开通内置 API 权限（找管理员 ADMINHXC 在后台开通），现在只能用自己的 API Key。';
+    else hint.textContent = '你的账号已开通内置 API：不用填 Key，模型随便挑（费用走内置 Key）。';
+    if (!allow && soloApiMode() === 'builtin') {
+      const own = document.querySelector('input[name="soloApiMode"][value="own"]');
+      if (own) own.checked = true;
+    }
+    const useBuiltin = soloUseBuiltin();
+    $('#soloOwnApiFields').classList.toggle('hidden', useBuiltin);
+    if (useBuiltin) loadSoloBuiltinModels();
   }
 
   function saveSoloSettings() {
+    DQ.store.set('solo_api_mode', soloApiMode());
     DQ.store.set('solo_base', $('#soloBaseUrl').value.trim());
     if ($('#soloRemember').checked) DQ.store.set('solo_key', $('#soloApiKey').value.trim());
     else DQ.store.set('solo_key', '');
@@ -191,6 +240,7 @@
   let soloModelsTimer = null;
   function maybeFetchSoloModels() {
     clearTimeout(soloModelsTimer);
+    if (soloUseBuiltin()) { loadSoloBuiltinModels(); return; }
     soloModelsTimer = setTimeout(async () => {
       const baseUrl = G.normalizeBaseUrl($('#soloBaseUrl').value);
       const apiKey = $('#soloApiKey').value.trim();
@@ -204,12 +254,18 @@
 
   function soloStart() {
     if (S.solo && S.solo.running) return;
+    const useBuiltin = soloUseBuiltin();
+    if (soloApiMode() === 'builtin' && !useBuiltin) {
+      return DQ.toast(S.user ? '你的账号没有内置 API 权限，请联系管理员开通' : '内置 API 需要先登录，且管理员已开通权限', 3200);
+    }
     const baseUrl = G.normalizeBaseUrl($('#soloBaseUrl').value);
     const apiKey = $('#soloApiKey').value.trim();
     const bm = $('#soloBlackModel').value.trim();
     const wm = $('#soloWhiteModel').value.trim();
-    if (!baseUrl) return DQ.toast('请填写 API Base URL');
-    if (!apiKey) return DQ.toast('请填写自己的 API Key');
+    if (!useBuiltin) {
+      if (!baseUrl) return DQ.toast('请填写 API Base URL');
+      if (!apiKey) return DQ.toast('请填写自己的 API Key');
+    }
     if (!bm || !wm) return DQ.toast('请给黑方、白方各填一个模型名');
     saveSoloSettings();
     const cfg = {
@@ -218,7 +274,7 @@
     };
     S.solo = {
       running: true,
-      api: { baseUrl, apiKey },
+      api: { useBuiltin, baseUrl, apiKey },
       cfg,
       board: G.emptyBoard(),
       moves: [],
@@ -233,7 +289,8 @@
     };
     S.soloTyped = 0;
     S.soloAbort = new AbortController();
-    G.fetchModels({ baseUrl, apiKey, timeoutMs: 10000 }).then((list) => { if (list.length) fillDatalist($('#soloModelList'), list); }).catch(() => {});
+    if (useBuiltin) loadSoloBuiltinModels();
+    else G.fetchModels({ baseUrl, apiKey, timeoutMs: 10000 }).then((list) => { if (list.length) fillDatalist($('#soloModelList'), list); }).catch(() => {});
     $('#soloSetup').classList.add('hidden');
     $('#soloArenaWrap').classList.remove('hidden');
     renderSolo();
@@ -309,10 +366,14 @@
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       let content = '';
       try {
-        content = await G.chatClient({
-          baseUrl: s.api.baseUrl, apiKey: s.api.apiKey, model: cfg.model,
-          messages: G.trimHistory(msgs), depth: cfg.depth, timeoutMs: 30000, signal,
-        });
+        content = s.api.useBuiltin
+          ? await G.chatBuiltin({
+              model: cfg.model, messages: G.trimHistory(msgs), depth: cfg.depth, timeoutMs: 30000, signal,
+            })
+          : await G.chatClient({
+              baseUrl: s.api.baseUrl, apiKey: s.api.apiKey, model: cfg.model,
+              messages: G.trimHistory(msgs), depth: cfg.depth, timeoutMs: 30000, signal,
+            });
       } catch (e) {
         if (!s.running) return;
         note = e?.message || '调用失败';
@@ -697,6 +758,10 @@
     $('#soloBackBtn').onclick = soloStop;
     $('#soloApiKey').addEventListener('change', maybeFetchSoloModels);
     $('#soloBaseUrl').addEventListener('change', maybeFetchSoloModels);
+    $$('input[name="soloApiMode"]').forEach((r) => r.addEventListener('change', () => {
+      renderSoloApiMode();
+      if (soloApiMode() === 'own') maybeFetchSoloModels();
+    }));
     $('#createRoomBtn').onclick = createRoom;
     $('#joinRoomBtn').onclick = joinRoom;
     $('#joinCodeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
@@ -718,10 +783,12 @@
     bind();
     renderUserChip();
     setInterval(tick, 250);
+    renderSoloApiMode();
     try {
       S.user = await DQ.refreshMe();
     } catch { S.user = null; }
     renderUserChip();
+    renderSoloApiMode();
     const tab = new URLSearchParams(location.search).get('tab');
     switchTab(tab === 'online' ? 'online' : 'solo');
   }

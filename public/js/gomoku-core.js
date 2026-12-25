@@ -282,10 +282,51 @@
     }
   }
 
+  /** 走服务端内置 API（仅授权账号）：服务端返回 OpenAI 风格 JSON */
+  async function chatBuiltin({ model, messages, depth = 'off', timeoutMs = 30000, signal, temperature = 0.9 }) {
+    const token = window.DQ && DQ.token ? DQ.token() : '';
+    if (!token) throw new Error('请先回大厅登录，并用已开通内置 API 权限的账号');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new DOMException('timeout', 'TimeoutError')), timeoutMs);
+    const onOuterAbort = () => ctrl.abort(new DOMException('aborted', 'AbortError'));
+    if (signal) {
+      if (signal.aborted) onOuterAbort();
+      else signal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+    try {
+      let res;
+      try {
+        res = await fetch('/api/builtin/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, Accept: 'application/json' },
+          body: JSON.stringify({ model, messages, depth, temperature }),
+          signal: ctrl.signal,
+        });
+      } catch (e) {
+        if (ctrl.signal.reason?.name === 'TimeoutError') throw new Error(`模型思考超时（${Math.round(timeoutMs / 1000)} 秒）`);
+        if (e?.name === 'AbortError') throw new Error('已取消');
+        throw new Error('连不上服务器，检查一下网络');
+      }
+      if (!res.ok) {
+        let msg = '';
+        try { const t = await res.text(); try { msg = JSON.parse(t)?.error?.message || t; } catch { msg = t; } } catch {}
+        if (res.status === 401) throw new Error('登录已过期，请回大厅重新登录');
+        if (res.status === 403) throw new Error(msg || '你的账号没有内置 API 权限');
+        if (res.status === 429) throw new Error(msg || '调用太频繁了，歇几秒再试');
+        throw new Error(msg || `HTTP ${res.status}`);
+      }
+      const d = await res.json();
+      return String(d?.choices?.[0]?.message?.content || '');
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onOuterAbort);
+    }
+  }
+
   window.G = {
     SIZE, COLS, DEPTHS, depthInfo, emptyBoard, coordOf, parseCoord, sideColor, sideName,
     boardText, checkWin, isBoardFull, fallbackMove, buildSystemPrompt, buildTurnMessage,
     buildRetryMessage, cleanSay, parseReply, trimHistory, normalizeBaseUrl, isDashScope,
-    fetchModels, chatClient,
+    fetchModels, chatClient, chatBuiltin,
   };
 })();

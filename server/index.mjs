@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { initDb, query, publicUser, getPool } from './db.mjs';
 import { hashPassword, verifyPassword, signToken, verifyToken, genInviteCode } from './security.mjs';
 import { sendMail, mailInfo } from './mailer.mjs';
+import { fetchModels, chatStream, LlmError } from './llm.mjs';
 import {
   HttpError, createRoom, joinRoom, getMyRoom, setReady, updateConfig, leaveRoom,
   attachEvents, getRoomForUser, publicRoom,
@@ -309,6 +310,85 @@ async function handleAdminMailTest(req, res) {
   sendJson(res, 200, { ok: true, message: `已发送到 ${to}` });
 }
 
+/* ------------------------------ 内置 API 代理（单机观战用，仅授权账号） ------------------------------ */
+
+function builtinCfg() {
+  return {
+    baseUrl: String(process.env.BUILTIN_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode/v1').replace(/\/+$/, ''),
+    apiKey: String(process.env.BUILTIN_API_KEY || ''),
+  };
+}
+
+function requireBuiltin(user) {
+  if (!user.allow_builtin) {
+    throw new HttpError(403, '你的账号没有内置 API 权限，请联系管理员（ADMINHXC）在后台开通');
+  }
+  const cfg = builtinCfg();
+  if (!cfg.apiKey) throw new HttpError(500, '服务器没有配置内置 API Key');
+  return cfg;
+}
+
+let builtinModelsCache = { at: 0, list: [] };
+async function handleBuiltinModels(req, res) {
+  const user = await userFromReq(req);
+  const cfg = requireBuiltin(user);
+  if (Date.now() - builtinModelsCache.at < 5 * 60 * 1000 && builtinModelsCache.list.length) {
+    return sendJson(res, 200, { ok: true, models: builtinModelsCache.list, cached: true });
+  }
+  let models = [];
+  try {
+    models = await fetchModels({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, timeoutMs: 15000 });
+  } catch (e) {
+    throw new HttpError(502, e instanceof LlmError ? e.userMessage : '拉取内置模型列表失败');
+  }
+  builtinModelsCache = { at: Date.now(), list: models };
+  sendJson(res, 200, { ok: true, models });
+}
+
+const builtinChatRate = new Map(); // userId -> [timestamps]
+function checkBuiltinRate(uid) {
+  const now = Date.now();
+  const arr = (builtinChatRate.get(uid) || []).filter((t) => now - t < 60 * 1000);
+  if (arr.length >= 50) throw new HttpError(429, '调用太频繁了，歇几秒再试');
+  arr.push(now);
+  builtinChatRate.set(uid, arr);
+}
+
+async function handleBuiltinChat(req, res) {
+  const user = await userFromReq(req);
+  const cfg = requireBuiltin(user);
+  checkBuiltinRate(user.id);
+  const body = await readBody(req);
+  const model = String(body.model || '').trim().slice(0, 120);
+  if (!model) throw new HttpError(400, '缺少模型名');
+  const rawMsgs = Array.isArray(body.messages) ? body.messages : [];
+  const messages = rawMsgs
+    .filter((m) => m && typeof m === 'object' && typeof m.content === 'string')
+    .slice(-40)
+    .map((m) => ({ role: ['system', 'assistant', 'user'].includes(m.role) ? m.role : 'user', content: m.content.slice(0, 20000) }));
+  if (!messages.length) throw new HttpError(400, '缺少对话内容');
+  const depth = ['off', 'low', 'mid', 'high'].includes(body.depth) ? body.depth : 'off';
+  const temperature = typeof body.temperature === 'number' && Number.isFinite(body.temperature)
+    ? Math.min(2, Math.max(0, body.temperature)) : 0.9;
+
+  const ctrl = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) { try { ctrl.abort(); } catch {} } });
+  try {
+    const out = await chatStream({
+      baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model, messages, depth,
+      timeoutMs: 60000, signal: ctrl.signal, temperature,
+    });
+    sendJson(res, 200, { ok: true, choices: [{ message: { role: 'assistant', content: out.content } }] });
+  } catch (e) {
+    if (res.writableEnded) return;
+    if (e instanceof LlmError) {
+      if (e.userMessage.includes('已取消') || e.message.includes('取消')) return;
+      throw new HttpError(502, `内置模型调用失败：${e.userMessage}`);
+    }
+    throw e;
+  }
+}
+
 /* ------------------------------ 房间接口 ------------------------------ */
 
 async function handleApi(req, res, url) {
@@ -321,6 +401,8 @@ async function handleApi(req, res, url) {
   if (method === 'POST' && p === '/api/auth/register') return handleRegister(req, res);
   if (method === 'POST' && p === '/api/auth/login') return handleLogin(req, res);
   if (method === 'GET' && p === '/api/me') return handleMe(req, res);
+  if (p === '/api/builtin/models' && method === 'GET') return handleBuiltinModels(req, res);
+  if (p === '/api/builtin/chat' && method === 'POST') return handleBuiltinChat(req, res);
 
   if (p === '/api/admin/users' && method === 'GET') return handleAdminUsers(req, res);
   if (seg[1] === 'admin' && seg[2] === 'users' && seg[3] && method === 'PATCH') return handleAdminPatchUser(req, res, seg[3]);
