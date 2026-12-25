@@ -44,7 +44,13 @@ npm start          # 默认 http://localhost:8787
 | `BREVO_API_KEY` / `SMTP2GO_API_KEY` / `RESEND_API_KEY` | 其它邮件通道 |
 | `MAIL_FROM_EMAIL` `MAIL_FROM_NAME` | 发件人与发件名 |
 
-部署到 Render（免费版封 25/465/587 出站端口，发信要用 163 的 994 或 HTTP 类邮件 API）。Render 启动命令 `npm start`，构建命令 `npm install`。
+### 部署（Railway）
+
+线上地址：https://yanzhi-arena-production.up.railway.app （Railway 免费套餐，新加坡区域 `sin`，从本仓库 main 分支自动部署）。
+
+- 启动命令 `npm start`，构建命令自动识别（nixpacks）。
+- 环境变量：`DATABASE_URL`、`BUILTIN_API_KEY`、`BUILTIN_BASE_URL`、`NIXPACKS_NODE_VERSION=20`。
+- 免费套餐每月 $5 额度、无需绑卡；闲置约 5–10 分钟会休眠，下次有人打开自动唤醒（等几秒）。
 
 ## 目录结构
 
