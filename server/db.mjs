@@ -67,6 +67,15 @@ CREATE TABLE IF NOT EXISTS email_codes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_email_codes_lookup ON email_codes (email, purpose, created_at DESC);
+CREATE TABLE IF NOT EXISTS invite_codes (
+  id SERIAL PRIMARY KEY,
+  code TEXT UNIQUE NOT NULL,
+  created_by INT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  used_by INT,
+  used_at TIMESTAMPTZ,
+  revoked BOOLEAN NOT NULL DEFAULT FALSE
+);
 CREATE TABLE IF NOT EXISTS matches (
   id SERIAL PRIMARY KEY,
   mode TEXT NOT NULL,

@@ -23,7 +23,7 @@
 
   <div id="adminApp" class="hidden">
     <h1 style="font-size:26px;letter-spacing:2px;margin-bottom:4px;">账号管理</h1>
-    <p class="muted" style="margin:0 0 14px;">查看所有账号状态，编辑昵称 / 密码 / 启用状态，开关「内置 API 权限」与「管理员」。</p>
+    <p class="muted" style="margin:0 0 14px;">生成注册邀请码；查看所有账号状态，编辑昵称 / 密码 / 启用状态，开关「内置 API 权限」与「管理员」。</p>
 
     <div class="admin-stats" id="adminStats"></div>
 
@@ -33,6 +33,26 @@
       <span style="flex:1"></span>
       <input class="input" id="mailTestTo" placeholder="测试收件邮箱" style="max-width:230px">
       <button class="btn btn-ghost btn-small" id="mailTestBtn">发测试邮件</button>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;padding:14px 16px;">
+      <div class="toolbar" style="margin-bottom:10px;">
+        <h2 style="font-size:18px;margin:0;letter-spacing:1px;">注册邀请码</h2>
+        <span style="flex:1"></span>
+        <input class="input" id="inviteCount" type="number" min="1" max="50" value="1" style="width:90px" title="一次生成几个">
+        <button class="btn btn-primary btn-small" id="genInviteBtn">生成邀请码</button>
+      </div>
+      <div class="table-wrap">
+        <table class="users">
+          <thead>
+            <tr>
+              <th>邀请码</th><th>状态</th><th>使用者</th><th>生成时间</th><th>使用时间</th><th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="invitesBody"></tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin-top:8px;">把邀请码发给朋友，他在大厅「注册账号」时填上即可；<b>一个码只能注册一个账号</b>，未使用的码可以作废。</p>
     </div>
 
     <div class="table-wrap">

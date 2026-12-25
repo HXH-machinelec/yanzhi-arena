@@ -2,9 +2,9 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { initDb, query, publicUser } from './db.mjs';
-import { hashPassword, verifyPassword, signToken, verifyToken, genCode } from './security.mjs';
-import { sendVerifyCode, sendMail, mailInfo } from './mailer.mjs';
+import { initDb, query, publicUser, getPool } from './db.mjs';
+import { hashPassword, verifyPassword, signToken, verifyToken, genInviteCode } from './security.mjs';
+import { sendMail, mailInfo } from './mailer.mjs';
 import {
   HttpError, createRoom, joinRoom, getMyRoom, setReady, updateConfig, leaveRoom,
   attachEvents, getRoomForUser, publicRoom,
@@ -105,75 +105,108 @@ function normEmail(e) {
   return String(e || '').trim().toLowerCase();
 }
 
-const codeRate = new Map(); // email -> last sent at
+const ACCOUNT_RE = /^[A-Za-z0-9_.\-@]{3,40}$/;
 
-/* ------------------------------ 鉴权接口 ------------------------------ */
+function normAccount(a) {
+  return String(a || '').trim().toLowerCase();
+}
 
-async function handleSendCode(req, res) {
-  const body = await readBody(req);
-  const email = normEmail(body.email);
-  const purpose = body.purpose === 'register' ? 'register' : 'register';
-  if (!EMAIL_RE.test(email)) throw new HttpError(400, '邮箱格式不对，检查一下');
-  if (purpose === 'register') {
-    const exists = await query('SELECT id FROM users WHERE email = $1', [email]);
-    if (exists.rows.length) throw new HttpError(409, '这个邮箱已经注册过了，直接登录吧');
-  }
-  const last = codeRate.get(email) || 0;
-  if (Date.now() - last < 60000) {
-    const wait = Math.ceil((60000 - (Date.now() - last)) / 1000);
-    throw new HttpError(429, `发送太频繁了，${wait} 秒后再试`);
-  }
-  const code = genCode(6);
-  await query(
-    `INSERT INTO email_codes (email, purpose, code, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '10 minutes')`,
-    [email, purpose, code]
+/* ------------------------------ 邀请码（管理员生成，注册必填） ------------------------------ */
+
+function inviteOut(row) {
+  return {
+    id: row.id,
+    code: row.code,
+    createdAt: row.created_at,
+    usedAt: row.used_at,
+    usedBy: row.used_by ? (row.used_nick || row.used_username || `#${row.used_by}`) : null,
+    revoked: !!row.revoked,
+  };
+}
+
+async function handleAdminInvitesList(req, res) {
+  const admin = await userFromReq(req);
+  requireAdmin(admin);
+  const r = await query(
+    `SELECT i.*, u.nickname AS used_nick, u.username AS used_username
+     FROM invite_codes i LEFT JOIN users u ON u.id = i.used_by
+     ORDER BY i.id DESC LIMIT 200`
   );
-  codeRate.set(email, Date.now());
-  try {
-    await sendVerifyCode(email, code);
-  } catch (e) {
-    codeRate.delete(email);
-    throw new HttpError(502, `验证码邮件发送失败：${String(e?.message || e).slice(0, 200)}`);
+  sendJson(res, 200, { ok: true, invites: r.rows.map(inviteOut) });
+}
+
+async function handleAdminInvitesCreate(req, res) {
+  const admin = await userFromReq(req);
+  requireAdmin(admin);
+  const body = await readBody(req);
+  let count = Number(body.count ?? 1);
+  if (!Number.isFinite(count)) count = 1;
+  count = Math.max(1, Math.min(50, Math.floor(count)));
+  const out = [];
+  for (let i = 0; i < count; i += 1) {
+    for (let t = 0; t < 10; t += 1) {
+      const code = genInviteCode(8);
+      try {
+        const r = await query('INSERT INTO invite_codes (code, created_by) VALUES ($1, $2) RETURNING *', [code, admin.id]);
+        out.push(r.rows[0]);
+        break;
+      } catch (e) {
+        if (e.code !== '23505') throw e;
+      }
+    }
   }
-  const info = mailInfo();
-  sendJson(res, 200, { ok: true, message: '验证码已发送，请查收邮箱（找不到就看下垃圾邮件）', mailConfigured: info.configured });
+  sendJson(res, 200, { ok: true, invites: out.map(inviteOut) });
+}
+
+async function handleAdminInviteRevoke(req, res, id) {
+  const admin = await userFromReq(req);
+  requireAdmin(admin);
+  const r = await query(
+    'UPDATE invite_codes SET revoked = TRUE WHERE id = $1 AND used_by IS NULL AND revoked = FALSE RETURNING *',
+    [Number(id)]
+  );
+  if (!r.rows.length) throw new HttpError(400, '邀请码不存在、已作废或已被使用');
+  sendJson(res, 200, { ok: true });
 }
 
 async function handleRegister(req, res) {
   const body = await readBody(req);
-  const email = normEmail(body.email);
-  const code = String(body.code || '').trim();
+  const account = normAccount(body.account ?? body.email);
   const password = String(body.password || '');
-  const nickname = String(body.nickname || '').trim().slice(0, 20) || email.split('@')[0].slice(0, 20);
-  if (!EMAIL_RE.test(email)) throw new HttpError(400, '邮箱格式不对');
-  if (!/^\d{6}$/.test(code)) throw new HttpError(400, '验证码是 6 位数字');
+  const inviteCode = String(body.inviteCode ?? body.invite ?? body.code ?? '').trim().toUpperCase();
+  const nickname = String(body.nickname || '').trim().slice(0, 20) || account.split('@')[0].slice(0, 20);
+  if (!ACCOUNT_RE.test(account)) throw new HttpError(400, '账号要 3–40 位，只能用字母、数字和 . _ - @');
+  if (!inviteCode) throw new HttpError(400, '请填写邀请码（找管理员要）');
   if (password.length < 6 || password.length > 64) throw new HttpError(400, '密码长度要在 6–64 位之间');
+  const email = EMAIL_RE.test(account) ? account : null;
 
-  const exists = await query('SELECT id FROM users WHERE email = $1', [email]);
-  if (exists.rows.length) throw new HttpError(409, '这个邮箱已经注册过了，直接登录吧');
-
-  const row = await query(
-    `SELECT * FROM email_codes WHERE email = $1 AND purpose = 'register' AND used = FALSE
-     ORDER BY id DESC LIMIT 1`,
-    [email]
-  );
-  const rec = row.rows[0];
-  if (!rec) throw new HttpError(400, '请先点「发送验证码」');
-  if (new Date(rec.expires_at).getTime() < Date.now()) throw new HttpError(400, '验证码已过期，请重新获取');
-  if (rec.tries >= 5) throw new HttpError(429, '输错次数太多，请重新获取验证码');
-  if (rec.code !== code) {
-    await query('UPDATE email_codes SET tries = tries + 1 WHERE id = $1', [rec.id]);
-    throw new HttpError(400, '验证码不对，再检查一下');
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const inv = await client.query('SELECT * FROM invite_codes WHERE code = $1 FOR UPDATE', [inviteCode]);
+    const rec = inv.rows[0];
+    if (!rec) throw new HttpError(400, '邀请码不对，请找管理员要一个');
+    if (rec.revoked) throw new HttpError(400, '这个邀请码已被管理员作废');
+    if (rec.used_by) throw new HttpError(409, '这个邀请码已经被用过了');
+    const ex = await client.query('SELECT id FROM users WHERE LOWER(username) = $1', [account]);
+    if (ex.rows.length) throw new HttpError(409, '这个账号已经注册过了，直接登录吧');
+    const ins = await client.query(
+      `INSERT INTO users (username, email, nickname, pass_hash, is_admin, status, allow_builtin, last_login_at)
+       VALUES ($1,$2,$3,$4,FALSE,'active',FALSE,NOW()) RETURNING *`,
+      [account, email, nickname, hashPassword(password)]
+    );
+    const user = ins.rows[0];
+    await client.query('UPDATE invite_codes SET used_by = $1, used_at = NOW() WHERE id = $2', [user.id, rec.id]);
+    await client.query('COMMIT');
+    const token = signToken(user.id);
+    sendJson(res, 200, { ok: true, token, user: publicUser(user) });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (e?.code === '23505') throw new HttpError(409, '这个账号已经注册过了，直接登录吧');
+    throw e;
+  } finally {
+    client.release();
   }
-  await query('UPDATE email_codes SET used = TRUE WHERE id = $1', [rec.id]);
-  const ins = await query(
-    `INSERT INTO users (username, email, nickname, pass_hash, is_admin, status, allow_builtin, last_login_at)
-     VALUES ($1,$2,$3,$4,FALSE,'active',FALSE,NOW()) RETURNING *`,
-    [email, email, nickname, hashPassword(password)]
-  );
-  const user = ins.rows[0];
-  const token = signToken(user.id);
-  sendJson(res, 200, { ok: true, token, user: publicUser(user) });
 }
 
 async function handleLogin(req, res) {
@@ -285,7 +318,6 @@ async function handleApi(req, res, url) {
 
   if (p === '/api/health') return sendJson(res, 200, { ok: true, time: new Date().toISOString() });
 
-  if (method === 'POST' && p === '/api/auth/send-code') return handleSendCode(req, res);
   if (method === 'POST' && p === '/api/auth/register') return handleRegister(req, res);
   if (method === 'POST' && p === '/api/auth/login') return handleLogin(req, res);
   if (method === 'GET' && p === '/api/me') return handleMe(req, res);
@@ -293,6 +325,9 @@ async function handleApi(req, res, url) {
   if (p === '/api/admin/users' && method === 'GET') return handleAdminUsers(req, res);
   if (seg[1] === 'admin' && seg[2] === 'users' && seg[3] && method === 'PATCH') return handleAdminPatchUser(req, res, seg[3]);
   if (seg[1] === 'admin' && seg[2] === 'mail-test' && method === 'POST') return handleAdminMailTest(req, res);
+  if (p === '/api/admin/invites' && method === 'GET') return handleAdminInvitesList(req, res);
+  if (p === '/api/admin/invites' && method === 'POST') return handleAdminInvitesCreate(req, res);
+  if (seg[1] === 'admin' && seg[2] === 'invites' && seg[3] && seg[4] === 'revoke' && method === 'POST') return handleAdminInviteRevoke(req, res, seg[3]);
 
   // ---- 房间 ----
   if (p === '/api/rooms/mine' && method === 'GET') {

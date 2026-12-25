@@ -55,7 +55,7 @@
   <section class="notice">
     <b>联机须知</b>
     <ul>
-      <li>联机对战需要先注册账号（邮箱 + 验证码）。</li>
+      <li>联机对战需要先注册账号：找管理员要一个<b>邀请码</b>，注册时填上（一个码只能注册一个账号，注册后登录只用账号和密码）。</li>
       <li>房主创建房间后生成 <b>邀请码</b>，好友凭邀请码加入；好友不用填 API，统一用房主的 Key（或内置 API，需管理员授权）。</li>
       <li>两种模式：<b>提示词大战</b>（双方模型和思考深度由房主定成一样，只比各自写的提示词）和 <b>诸神黄昏</b>（模型、思考深度、提示词全部各自选）。</li>
       <li>双方准备后进入 <b>90 秒</b>配置阶段，两人都确认可以提前开赛；每步思考限时 30 秒，留一句聊天 ≤40 字。</li>
@@ -87,20 +87,17 @@
 
     <form id="registerForm" class="hidden" autocomplete="on">
       <div class="field">
-        <label for="regEmail">邮箱</label>
-        <input id="regEmail" type="email" required placeholder="name@example.com" autocomplete="email">
-      </div>
-      <div class="field">
-        <label for="regCode">验证码</label>
-        <div class="code-row">
-          <input id="regCode" type="text" inputmode="numeric" maxlength="6" required placeholder="6 位数字" autocomplete="one-time-code">
-          <button class="btn btn-ghost btn-small" type="button" id="sendCodeBtn">发送验证码</button>
-        </div>
-        <span class="hint">验证码 10 分钟内有效；找不到可以看看垃圾邮件。</span>
+        <label for="regAccount">账号（邮箱或用户名）</label>
+        <input id="regAccount" type="text" required minlength="3" maxlength="40" placeholder="用来登录，比如 name@example.com 或昵称拼音" autocomplete="username">
       </div>
       <div class="field">
         <label for="regPassword">密码</label>
         <input id="regPassword" type="password" required minlength="6" maxlength="64" placeholder="至少 6 位" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="regInvite">邀请码</label>
+        <input id="regInvite" type="text" required maxlength="16" placeholder="8 位邀请码，找管理员要" autocomplete="off" style="text-transform:uppercase">
+        <span class="hint">邀请码由管理员在后台生成，一个码只能注册一个账号。</span>
       </div>
       <div class="field">
         <label for="regNickname">昵称（选填）</label>

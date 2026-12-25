@@ -4,7 +4,6 @@
   const modal = $('#authModal');
   const loginForm = $('#loginForm');
   const registerForm = $('#registerForm');
-  let codeTimer = null;
 
   function renderTop() {
     const box = $('#topActions');
@@ -79,36 +78,6 @@
     }
   });
 
-  $('#sendCodeBtn').onclick = async () => {
-    const btn = $('#sendCodeBtn');
-    const errEl = $('#regError');
-    const okEl = $('#regOk');
-    errEl.textContent = '';
-    okEl.textContent = '';
-    const email = $('#regEmail').value.trim();
-    if (!email) { errEl.textContent = '先填邮箱'; return; }
-    btn.disabled = true;
-    try {
-      const data = await DQ.api('/api/auth/send-code', { method: 'POST', body: { email }, auth: false });
-      okEl.textContent = data.message || '验证码已发送';
-      let left = 60;
-      btn.textContent = `${left}s`;
-      codeTimer = setInterval(() => {
-        left -= 1;
-        if (left <= 0) {
-          clearInterval(codeTimer);
-          btn.disabled = false;
-          btn.textContent = '重新发送';
-        } else {
-          btn.textContent = `${left}s`;
-        }
-      }, 1000);
-    } catch (err) {
-      errEl.textContent = err.message;
-      btn.disabled = false;
-    }
-  };
-
   registerForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = $('#regError');
@@ -122,9 +91,9 @@
         method: 'POST',
         auth: false,
         body: {
-          email: $('#regEmail').value.trim(),
-          code: $('#regCode').value.trim(),
+          account: $('#regAccount').value.trim(),
           password: $('#regPassword').value,
+          inviteCode: $('#regInvite').value.trim().toUpperCase(),
           nickname: $('#regNickname').value.trim(),
         },
       });

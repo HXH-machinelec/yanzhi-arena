@@ -3,6 +3,7 @@
   const $ = (s) => document.querySelector(s);
   const esc = DQ.escapeHtml;
   let users = [];
+  let invites = [];
   let me = null;
 
   function fmtTime(t) {
@@ -78,6 +79,39 @@
     }
   }
 
+  function inviteStatus(it) {
+    if (it.revoked) return '<span class="badge off">已作废</span>';
+    if (it.usedBy) return '<span class="badge ok">已使用</span>';
+    return '<span class="badge admin">未使用</span>';
+  }
+
+  function renderInvites() {
+    const body = $('#invitesBody');
+    if (!body) return;
+    body.innerHTML = invites.map((it) => `<tr data-inv="${it.id}">
+      <td><code style="font-size:15px;letter-spacing:2px;font-weight:700">${esc(it.code)}</code></td>
+      <td>${inviteStatus(it)}</td>
+      <td>${it.usedBy ? esc(it.usedBy) : '—'}</td>
+      <td>${fmtTime(it.createdAt)}</td>
+      <td>${fmtTime(it.usedAt)}</td>
+      <td>
+        ${!it.usedBy && !it.revoked ? `<button class="btn btn-ghost btn-small" data-inv-act="copy">复制</button>
+        <button class="btn btn-ghost btn-small" data-inv-act="revoke">作废</button>` : ''}
+      </td>
+    </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:#6e5c47;padding:20px">还没有邀请码，点右上角生成</td></tr>';
+  }
+
+  async function loadInvites() {
+    try {
+      const d = await DQ.api('/api/admin/invites');
+      invites = d.invites;
+      renderInvites();
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) { $('#adminApp').classList.add('hidden'); $('#adminGate').classList.remove('hidden'); }
+      DQ.toast(e.message, 3200);
+    }
+  }
+
   function bind() {
     $('#refreshBtn').onclick = loadUsers;
     $('#searchInput').addEventListener('input', renderTable);
@@ -118,6 +152,43 @@
       }
     });
 
+    $('#genInviteBtn').onclick = async () => {
+      const btn = $('#genInviteBtn');
+      let count = Number($('#inviteCount').value || 1);
+      if (!Number.isFinite(count)) count = 1;
+      count = Math.max(1, Math.min(50, Math.floor(count)));
+      btn.disabled = true;
+      try {
+        const d = await DQ.api('/api/admin/invites', { method: 'POST', body: { count } });
+        DQ.toast(`已生成 ${d.invites.length} 个邀请码：${d.invites.map((x) => x.code).join('、')}`, 5000);
+        await loadInvites();
+      } catch (err) {
+        DQ.toast(err.message, 4000);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    $('#invitesBody').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-inv-act]');
+      if (!btn) return;
+      const tr = btn.closest('tr[data-inv]');
+      const id = Number(tr.dataset.inv);
+      const act = btn.dataset.invAct;
+      const it = invites.find((x) => x.id === id);
+      if (act === 'copy' && it) {
+        try { await navigator.clipboard.writeText(it.code); DQ.toast('已复制邀请码 ' + it.code); }
+        catch { window.prompt('复制邀请码：', it.code); }
+      } else if (act === 'revoke') {
+        if (!window.confirm(`确定作废邀请码 ${it?.code || ''} 吗？`)) return;
+        try {
+          await DQ.api(`/api/admin/invites/${id}/revoke`, { method: 'POST' });
+          DQ.toast('已作废');
+          await loadInvites();
+        } catch (err) { DQ.toast(err.message, 3500); }
+      }
+    });
+
     $('#mailTestBtn').onclick = async () => {
       const to = $('#mailTestTo').value.trim();
       const btn = $('#mailTestBtn');
@@ -142,6 +213,7 @@
     }
     $('#adminApp').classList.remove('hidden');
     loadUsers();
+    loadInvites();
     setInterval(loadUsers, 15000); // 定时刷新在线状态
   }
 
