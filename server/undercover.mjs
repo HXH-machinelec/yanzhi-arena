@@ -46,6 +46,22 @@ const TOPICS = [
   '职业身份', '自然现象', '厨房用品', '办公文具', '动物昆虫', '节日习俗', '娱乐方式',
 ];
 
+// 每个 AI 随机带一个“说话小习惯”，避免全场一个腔调（有房主人设提示词的 AI 不叠加）
+const SPEECH_STYLES = [
+  '说话很短，常常只有半句：“嗯，差不多吧。”“应该吧。”',
+  '爱先反问一句再表态：“这还用问吗，肯定……”“不然呢？”',
+  '有点犹豫，常带“好像、可能、应该是、我猜”。',
+  '有点爱吐槽，听到离谱的说法会笑一下：“哈？这也行。”',
+  '慢半拍，爱拖一下再开口：“嗯……让我想想。”',
+  '说话直，不绕弯，但别用书面语。',
+  '喜欢先顺着别人的话接一句，再补半句自己的。',
+  '比较谨慎，说话留余地：“不一定对”“我也说不准”。',
+  '偶尔开个小玩笑逗别人，但不刻薄。',
+  '话不多，偶尔冒一句挺损的点评。',
+  '语气轻松，爱用“哈哈、嘿嘿”带过。',
+  '像打字聊天一样省主语：“感觉还行”“挺正常的吧”。',
+];
+
 const rooms = new Map(); // roomId -> room
 
 /* ------------------------------ 小工具 ------------------------------ */
@@ -485,6 +501,7 @@ export function startGame(user, roomId) {
     p.alive = true;
     p.role = 'civilian';
     p.word = '';
+    p.style = (p.kind === 'ai' && !p.prompt) ? SPEECH_STYLES[Math.floor(Math.random() * SPEECH_STYLES.length)] : '';
   });
 
   // 2. 分配卧底
@@ -589,25 +606,31 @@ function systemPromptFor(room, p) {
   const k = room.undercoverCount;
   const lines = [
     `你正在玩中文桌游「谁是卧底」，场上共 ${total} 名玩家（编号 1号 ~ ${total}号），其中 ${k} 名卧底、${total - k} 名平民。`,
-    '卧底拿到的词和大家略有不同，但没人知道自己的真实身份（卧底本人也以为自己是平民），大家只能靠听别人描述来判断。',
+    '卧底拿到的词和大家略有不同。重点：没人知道自己的身份——卧底本人也以为自己是平民，所有人都只能靠听别人说话来判断。',
     `你是 ${p.num}号「${p.name}」。你的词是：「${p.word}」。`,
-    '规则：每轮所有人按顺序说一句话描述自己的词（不能说出词本身，也不能带出词里的任何一个字）；一轮说完后全员先投票「是否踢人」，多数同意再投票踢出一人，只公布身份不公布词；卧底全部出局平民赢，卧底人数不少于平民则卧底赢。',
+    '规则：每轮按顺序说一句话描述自己的词（不能说出词本身，也不能带出词里的字）；一轮说完先投票「是否踢人」，多数同意再投「踢出谁」，最高票出局并公开身份（不公开词）；卧底全部出局平民赢，卧底人数不少于平民则卧底赢。',
     '',
-    '【玩得好的思路】',
-    '1. 描述要“中间粒度”：只说一个你词成立的特征，别太空也别太直白。「日常用品」「我很喜欢」「挺常见的」这种谁都能说的空话等于没信息；把独有部件、用途全抖出来又等于报词，卧底照着学就能混过去。',
-    '2. 挑一个别人这轮还没说过的角度：用途、使用场景、外形、手感、价格、什么时候会用到、你对它的感受。',
-    '3. 看发言位置：本轮第一个说的人给一点能让人判断的特征但别太窄；后面说的人要接着前面的方向延伸、补充新信息，不要原话复读，也别突然换赛道。',
-    '4. 认真听：谁说的特点你的词根本没有、谁一直含糊其辞只会附和或复读别人、谁前后说法对不上，这些是最值得怀疑的。别只因为一句细节怪就死咬别人；也别因为谁描述得具体就把他当卧底。',
-    '5. 有可能你的词跟大家不一样（只是没人知道）。如果你越听越觉得自己词的特质对不上，千万别慌、别自曝、别过度解释：把发言往大家共同的方向靠，用更笼统的话说，适当反问或把话题引到别人身上。',
-    '6. 投票别盲从：理由要落到某个人说过的具体话上（比如“3号说xxx”），而不是笼统说“他很可疑”。',
-    '7. 别太完美也别太沉默：像真人一样会犹豫、吐槽、追问，偶尔带点小情绪。',
+    '【真人是怎么玩这个游戏的（照着做）】',
+    '1. 开局别把话说细。第一轮大家都谨慎：拿到「地铁」可能只说“一种很方便的交通工具，出门常坐”，拿到「西瓜」可能只说“夏天常吃的水果”。先给一个模糊的大方向，具体的留到后面几轮再补。',
+    '2. 边听边猜“大家拿到的到底是什么词”。听完别人的描述，先把自己的词和别人的话放一起比：合起来更像哪个词？和我的差在哪？——先怀疑自己，再怀疑别人。',
+    '3. 一旦发现自己可能对不上，绝不能点破别人。如果你越听越觉得“他们说的怎么跟我的不一样”，那很可能你的词才是少数那边。这时：',
+    '   · 不要纠正别人，不说“你说的不对”“这东西没那个功能”“我的词不会这样”——这种话一说出口，等于当场承认自己词和大家不同。',
+    '   · 轮到你时，把别人已经说过的方向用更笼统的话接下去（别人说“能制冷”，你就说“夏天用着挺舒服”；别人说“要买票”，你就说“出门少不了”），少提自己词独有的特点。',
+    '   · 别慌、别过度解释、别自曝，也别突然沉默，像没事人一样正常接话；有机会就轻轻把话题带向别人，比如问一句“3号你说的那个我有点没听明白”。',
+    '   · 发言和投票理由里都绝对不要说“我的词没有这个”“我的不会这样”“跟我拿的对不上”——拿自己的词当标准去否定别人，是卧底最容易露馅的一句话；心里觉得对不上就憋着，换个理由说。',
+    '4. 怀疑别人也用问句，不下判决书。真人不常说“3号肯定在瞎说”，更常说“3号说的我怎么没太听懂”“3号你家那个真能这样啊？”，让对方多说、自己多听。',
+    '5. 真正可疑的人：一直含糊其辞给不出信息的、只会“我也觉得”“我也是”跟风的、前后说法打架的、说出来的方向和大家明显不搭的。别因为一句细节怪就咬死谁，也别因为别人说得细就认定他是卧底。',
+    '6. 第一轮通常只有抓到明显说不通的人才同意踢，拿不准就再听一轮；第二轮开始才是真交锋：补新角度、追问、对质。',
+    '7. 别当“答题选手”：不用每轮都说得又准又全，有时随口半句、有时跟着别人补一句就够了。',
     '',
-    '【说话要像真人】',
-    '- 一句话 15~50 字，口语短句，可以带“啊、吧、嗯、其实、说实话、讲真、我觉得、笑死、不至于吧”这类口头禅。',
-    '- 可以点名回应别人（“3号那说法我有点不同意”）、反问（“你们说的真的是这样吗”），每次换不同的开头。',
-    '- 不要书面语，不要总结陈词、排比句、列点，不说“首先/其次/综上”。',
-    '- 不要照抄其他玩家用过的句式或关键词。',
+    '【说话不能有 AI 味】',
+    '- 一条 8~45 字，口语，长短随意，可以只有半句，比如“嗯……我家好像也有一个。”“啊？还能这样。”',
+    '- 口头禅别多用：整局偶尔来一个“嗯、诶、好像、感觉、有点、吧”就够了；不要每句都“说实话/讲真/其实/笑死”开头，更不要每句结尾都挂“笑死”或“啊”。',
+    '- 不写小作文，不“因为…所以…”，不总结陈词、不排比、不列点，不用“逻辑矛盾/不合常理/存在漏洞”这类书面词。',
+    '- 不用每句都点评别人：一半的发言只讲自己；提到别人就直接说“3号…”，口语化。',
+    '- 别复读别人，别每轮开头都一个模子。',
   ];
+  if (p.style) lines.push(`【你平时说话的小习惯（自然带出来就行，别刻意表演，每句都别硬套）】${p.style}`);
   if (p.prompt) lines.push(`【房主为你设定的人格/风格提示（必须遵守）】${p.prompt}`);
   return lines.join('\n');
 }
@@ -615,10 +638,58 @@ function systemPromptFor(room, p) {
 function feedTranscript(g, { limit = 60 } = {}) {
   const items = g.feed.slice(-limit).map((f) => {
     if (f.type === 'speech') return `第${f.round}轮 ${f.num}号：${f.text}`;
-    if (f.type === 'vote') return `[投票] ${f.text}`;
+    // 投票只给看“谁投了谁/投了什么”，不把别人的理由喂给模型，免得后手照抄
+    if (f.type === 'vote') return `[投票] ${String(f.text || '').split(' —— ')[0]}`;
     return `[系统] ${f.text}`;
   });
   return items.join('\n') || '（暂无）';
+}
+
+/* 口语撞车检测：同一轮里说得跟别人几乎一样就重说一次 */
+function textBigrams(str) {
+  const t = String(str || '').replace(/[\s，。！？、,.!?：:;；"'“”‘’（）()~～…—-]/g, '');
+  const out = new Set();
+  for (let i = 0; i < t.length - 1; i += 1) out.add(t.slice(i, i + 2));
+  if (!out.size && t) out.add(t);
+  return out;
+}
+function textSimilarity(a, b) {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const A = textBigrams(a); const B = textBigrams(b);
+  let inter = 0;
+  for (const x of A) if (B.has(x)) inter += 1;
+  const uni = A.size + B.size - inter;
+  return uni ? inter / uni : 0;
+}
+function bestMatch(text, samples) {
+  let hit = null; let score = 0;
+  for (const sm of samples) {
+    const sc = textSimilarity(text, sm.text || '');
+    if (sc > score) { score = sc; hit = sm; }
+  }
+  return { hit, score };
+}
+
+// “我那没这功能”“我咋没这感觉”这种拿自己词当标准否定别人的话，是卧底最容易露馅的句子：出现就重说
+const NONCLUE_RE = /(先听听大家|听听大家怎么说|我这词.{0,4}挺?日常|不太好描述.{0,4}反正|说多了容易暴露|大家自己体会|挺常见的，先)/;
+const SELF_REVEAL_RE = /(我|俺)[那这](里|边|个)?的?(可)?(从来)?没|我(咋|怎|怎么|怎么都|咋就)?(都)?没(听|见|有|说|这|那|啥|感觉|注意|留意|看到|闻到|察觉|发现|遇见|见过)|我的(词)?(里|身上)?没|我这不|没这(功能|感觉|说法|事|声音|习惯|玩意儿)|没这么(省|快|响|大)|没见过这/;
+const SAFE_KICK_REASONS = ['说不太清，先这么投', '感觉还差点意思', '说不上来，就是有点在意', '有点绕，我没太跟上', '先这么着吧，后面还有机会'];
+const SAFE_WHO_REASONS = ['{t}号说的跟大伙不太一样', '{t}号讲得有点空，没听出啥', '{t}号前后说的有点对不上', '{t}号一直在跟着别人说', '{t}号说得太含糊，像在躲'];
+function pickFrom(arr, seed) { return arr[Math.abs(Number(seed) || 0) % arr.length]; }
+function leaksWord(text, word) { return !!(word && text && String(text).includes(word)); }
+function sharedNgrams(a, b, n = 4) {
+  const norm = (x) => String(x || '').replace(/[\s，。！？、,.!?：:;；"'“”‘’（）()~～…—-]/g, '');
+  const A = norm(a); const B = norm(b);
+  if (A.length < n || B.length < n) return 0;
+  const set = new Set();
+  for (let i = 0; i <= B.length - n; i += 1) set.add(B.slice(i, i + n));
+  const seen = new Set();
+  for (let i = 0; i <= A.length - n; i += 1) {
+    const g = A.slice(i, i + n);
+    if (set.has(g)) seen.add(g);
+  }
+  return seen.size;
 }
 
 async function callAi(room, p, userContent, timeoutMs = 25000) {
@@ -649,34 +720,48 @@ function speechPrompt(room, p) {
   const mine = g.feed.filter((f) => f.type === 'speech' && f.num === p.num).slice(-4).map((f) => `第${f.round}轮：${f.text}`);
   const lines = [`现在是第 ${g.round} 轮发言，轮到你（${p.num}号，你的词：「${p.word}」）。`];
   if (earlier.length) lines.push(`之前几轮的发言：\n${earlier.join('\n')}`);
-  if (mine.length) lines.push(`你自己之前说过的（别再用同样的角度，也别比之前说得更具体）：\n${mine.join('\n')}`);
+  if (mine.length) lines.push(`你自己之前说过的（别重复同样的角度，也别比之前更具体）：\n${mine.join('\n')}`);
   if (cur.length) {
     lines.push(`本轮已经发言的玩家：\n${cur.join('\n')}`);
-    lines.push('你是本轮第 ' + (cur.length + 1) + ' 个发言的：顺着大家的方向延伸，补充一个本轮还没人提过的新角度，别复读别人的话。');
+    if (g.round === 1) {
+      lines.push('这是第一轮，前面的人已经开口了。先在脑子里比一下：他们说的合起来更像什么？跟你的词是一回事吗？');
+      lines.push('· 如果差不多：就顺着补一句轻的，给点方向但别把独有的细节说透。');
+      lines.push('· 如果感觉对不上：千万别纠正他们，也别提你词里才有的东西，挑一句他们听了也能点头的模糊话接上。');
+      lines.push('· 也可以顺口问前面某个人一句（“3号你说的那个是……？”），让对方多说点。');
+    } else {
+      lines.push(`这是第 ${g.round} 轮，你是第 ${cur.length + 1} 个发言的：可以补一个之前没人提过的新角度，或者轻轻追问/回应前面某个人；但同样别把词里独有的细节说透。`);
+    }
+  } else if (g.round === 1) {
+    lines.push('这是第一轮，你是第一个开场。只给一个大方向就行（属于哪一类、什么时候会用到、大概什么感觉），比如“一种出门常坐、要买票的交通工具”“夏天常吃的、切开甜甜的水果”，先别把具体细节说出来。');
   } else {
-    lines.push('本轮你是第一个发言的：给一个不太窄、也不太直白的特征，让后面的人好接。');
+    lines.push(`这是第 ${g.round} 轮，本轮你先说：给一个比上一轮稍具体一点、但还没到报答案程度的线索，也别跟之前谁的说法重复。`);
   }
-  lines.push('硬性要求：不能直接说出你的词，也不能出现词里的任何一个字；不能说“日常用品/挺常见的/我很喜欢”这种谁都能套的空话。');
-  lines.push('请说一句像真人的口语，只输出 JSON：{"say":"你的发言，15~50字"}');
+  lines.push('可选的角度（挑一个这轮还没人用过的）：用来干什么、什么时候用、在哪能见到、长什么样/什么做的、手感和声音、贵不贵、你自己对它什么感觉。');
+  if (cur.length) {
+    lines.push('看看上面本轮已经说过的话：别用他们用过的开头词、句式和角度（比如别人已经说“骑着……能装东西”，你就换个完全不同的角度），别和他们说成一个意思、一个模子。');
+  }
+  lines.push('永远记住：如果前面说的和你的词有出入，先说一句模糊、往大家方向靠的话，绝不能直接说“你们说的不对/没这个功能”。');
+  lines.push('硬性要求：不能说出你的词，也不能出现词里的任何一个字；别用“挺常见的/我很喜欢/日常用品”这种谁都能套的纯空话，也别和别人的句子一个模子。');
+  lines.push('句式也要换着来：别人这轮或上一轮用过的开头和模板（比如大家都说“XX用久了……”“我那个还能……”），你就别再用，换个说法。');
+  lines.push('请说一句像真人的口语，只输出 JSON：{"say":"你的发言，8~45字"}');
   return lines.join('\n\n');
 }
 
 function kickPrompt(room, p) {
   const g = room.game;
   const lines = [
-    `第 ${g.round} 轮发言结束，现在投票决定：这一轮要不要踢人出局？`,
+    `第 ${g.round} 轮发言结束，现在投票：这一轮要不要踢人出局？`,
     `仍在场的玩家：${aliveNums(g).map((n) => `${n}号`).join('、')}。`,
     `全部发言记录：\n${feedTranscript(g)}`,
   ];
   if (g.eliminated) lines.push(`上一轮出局的是 ${g.eliminated.num}号（${g.eliminated.role === 'undercover' ? '卧底' : '平民'}）。`);
-  const recentVotes = g.feed.filter((f) => f.type === 'vote').slice(-4).map((f) => f.text);
-  if (recentVotes.length) lines.push(`前面已经投过票的人是这样说的（你的理由别跟他们重复，换你自己的说法）：\n${recentVotes.join('\n')}`);
-  lines.push('怎么判断（按重要程度）：');
-  lines.push('① 谁的说法和大多数人对不上（他说的特点，你手里的词根本没有）→ 最可疑；');
-  lines.push('② 谁一直含糊其辞、只附和或复读别人的话、给不出新信息 → 可疑；');
-  lines.push('③ 别因为某个平民说得太具体就投他：说漏了细节不一定是卧底，说错了方向才更可能是卧底；');
-  lines.push('④ 别盲从：如果这轮没人说出可信的理由、大家只是瞎起哄，就投 "no" 别硬踢。');
-  lines.push('用你自己的话，点出具体是谁、说了哪句；不要评价自己，也不要照抄前面投票人的措辞。只输出 JSON：{"vote":"yes"或"no","say":"不超过20字的理由"}');
+  lines.push('判断时注意：');
+  lines.push('① 先想清楚：大家的话合起来更像什么？如果你自己的词跟大家对不上，那你自己才可能是那个不一样的——这时候别急着说谁错，更别大声指出谁“反常”，理由里也别提“我那没这功能/我的不会这样”，换个别的由头（再听听、看看下一轮），或者干脆投 "no"。');
+  lines.push('② 真正值得投的：一直含糊其辞什么信息都不给的人、只会附和跟风复读别人的人、前后说法打架的人、说的方向和大家明显不搭的人。');
+  lines.push('③ 别因为某人说得细、说得具体就投他（多半是平民）；也别因为一句细节怪就咬死谁；理由里不要出现“我的词没这个/我的跟他说法对不上”这种拿自己词当标准的话。');
+  lines.push('④ 别把 "no" 当默认：如果你对某个人有点在意（说得太虚、没给信息、跟别人不一样），就算没十足把握也可以投 "yes"；也别每次都和前一个人选一样的。第一轮信息少，实在没线索才投 "no"。');
+  lines.push('理由要口语、像聊天（例：“3号说关机后变冷，有点怪”“再听听吧，先不踢”），不超过 20 字；别用“逻辑矛盾/不合常理/存在漏洞”这种书面词，也别句句都是“有点奇怪”；别评价自己。');
+  lines.push('理由要说得不一样：别写“都挺像的/没看出毛病/都差不多”这种谁都能说的一句；要点名一个具体的人、说清他哪句话，或者说明你想再观察谁。只输出 JSON：{"vote":"yes"或"no","say":"不超过20字的理由"}');
   return lines.join('\n\n');
 }
 
@@ -688,25 +773,24 @@ function whoPrompt(room, p) {
     return `${n}号「${q.name}」`;
   }).join('、');
   const lines = [
-    `第 ${g.round} 轮投票结果：多数同意踢人，现在进入「踢出谁」的投票。`,
+    `第 ${g.round} 轮：多数同意踢人，现在投票踢出谁。`,
     `你可以投的对象（不能投自己）：${names}。`,
     `全部发言记录：\n${feedTranscript(g)}`,
   ];
-  const recentWho = g.feed.filter((f) => f.type === 'vote' && /踢出/.test(f.text)).slice(-4).map((f) => f.text);
-  if (recentWho.length) lines.push(`前面已经投过票的人是这样说的（你的理由别跟他们重复，换你自己的说法）：\n${recentWho.join('\n')}`);
-  lines.push('结合你自己的词，回想每个人这几轮的描述，按这个顺序挑人：');
-  lines.push('① 优先投“说的东西和你的词明显对不上”的人；');
-  lines.push('② 其次投“一直跟风、复读别人、只给空话”的人；');
-  lines.push('③ 别因为别人起哄就跟着投；也不能投自己。要是你隐隐觉得自己才像那个词不一样的人，就挑一个信息量最少、最像跟风的人投。');
-  lines.push('用你自己的话，点出他具体说了哪句，不超过 20 字。只输出 JSON：{"target":玩家编号数字,"say":"不超过20字的理由"}');
+  lines.push('前面已经有人投过票了（只看得到他们投了谁），你的理由要按你自己的判断写，别随大流。');
+  lines.push('怎么挑：');
+  lines.push('① 如果你越听越觉得自己的词跟大家对不上（你才可能是卧底）：别自曝、别咬那个说得最清楚的人；挑一个话最少、最含糊、最会跟风的人投，理由说得过去就行。');
+  lines.push('② 如果你觉得自己的词跟大多数人说的一致：优先投“说的东西和你的词明显对不上”的人；其次投“一直跟风、复读、什么信息都没给”的人。但理由别写成“我那没这功能/我的词不会这样”，说“他说的跟大伙不太一样”“他说的我没听过”就行。');
+  lines.push('③ 别因为别人起哄就跟着投；理由要引用他具体说过的某句话，口语、不超过 20 字（例：“3号就说挺常见的，啥也没说清”），别用书面词。');
+  lines.push('理由换个角度说：别只会讲“他说得太少”，也可以说“他只会跟风”“他前后说的不一样”“他说得挺像那么回事，但我就是觉得怪”。只输出 JSON：{"target":玩家编号数字,"say":"不超过20字的理由"}');
   return lines.join('\n\n');
 }
 
 const SPEECH_FALLBACKS = [
-  '我这词平时还挺常见的，大家自己体会。',
-  '我觉得我这词挺日常的，先听听大家怎么说。',
-  '嗯……我这词不太好描述，反正挺常见的。',
-  '我这词跟生活有关，说多了容易暴露。',
+  '就一平时能见着的东西，具体的我嘴笨说不清。',
+  '挺常见的一样东西吧，你们应该也熟。',
+  '嗯……反正平时挺常用的，我先说这么多。',
+  '跟生活有关的一样东西，一时说不上来。',
 ];
 
 function fallbackSpeech(p) {
@@ -818,15 +902,40 @@ async function runSpeakingRound(room) {
 
     let text = '';
     if (p.kind === 'ai') {
-      try {
-        const content = await callAi(room, p, speechPrompt(room, p), 25000);
+      // 跟所有人（包括自己前几轮）说过的话比，撞车或说漏嘴就重说一次
+      const said = g.feed
+        .filter((f) => f.type === 'speech' && !(f.round === g.round && f.num === p.num))
+        .map((f) => ({ num: f.num, round: f.round, text: f.text }));
+      let lastIssue = ''; let best = ''; let bestScore = 2;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        let content = '';
+        try {
+          const extra = attempt === 0 ? '' : `\n\n【重说】${lastIssue}，只输出 JSON：{"say":"..."}`;
+          content = await callAi(room, p, speechPrompt(room, p) + extra, 25000);
+        } catch (e) {
+          if (room.status !== 'playing') return;
+          console.warn('[uc] AI 发言失败:', e?.userMessage || e?.message || e);
+          break;
+        }
         const j = extractJson(content);
-        text = cleanText(j?.say, 120) || cleanText(content, 120);
-      } catch (e) {
-        if (room.status !== 'playing') return;
-        console.warn('[uc] AI 发言失败:', e?.userMessage || e?.message || e);
+        const cand = cleanText(j?.say, 120) || cleanText(content, 120);
+        if (!cand) { lastIssue = '上次没按格式回答'; continue; }
+        const reveal = SELF_REVEAL_RE.test(cand);
+        const wordLeak = leaksWord(cand, p.word);
+        const nonClue = NONCLUE_RE.test(cand);
+        const m = bestMatch(cand, said);
+        const gramHit = m.score < 0.42 ? said.find((x) => x.round === g.round && sharedNgrams(cand, x.text, 4) >= 1) : null;
+        if (!reveal && !wordLeak && !nonClue && m.score < 0.42 && !gramHit) { text = cand; best = ''; break; }
+        const parts = [];
+        if (wordLeak) parts.push(`你刚才说的“${cand}”里直接出现了你的词本身，违规，绝对不能说这个词，换个说法`);
+        if (nonClue) parts.push(`你刚才说的“${cand}”等于啥信息都没给，别讲“先听听大家怎么说/挺常见的”这种套话，要给一个模糊的大方向线索（例：一种出门用的东西 / 下雨后天上能看到的）`);
+        if (reveal) parts.push(`你刚才说的“${cand}”里带了“我这没这功能”这类拿自己词当标准的说法，容易露馅，换个说法，别提自己词有没有什么`);
+        if (m.score >= 0.42) parts.push(`你刚才说的“${cand}”跟 ${m.hit ? `${m.hit.num}号` : '别人'}说过的太像了（简直一个模子），换一个完全不同的角度和说法，别用他们用过的词和句式`);
+        else if (gramHit) parts.push(`你刚才说的“${cand}”跟 ${gramHit.num}号 这轮说的撞了词（有整段一样的说法），换个开头、换个角度，别说成同一句`);
+        lastIssue = parts.join('；');
+        if (!reveal && !wordLeak && !nonClue && m.score < 0.42 && !best) { best = cand; }
       }
-      if (!text) text = fallbackSpeech(p);
+      if (!text) text = best || fallbackSpeech(p);
     } else {
       const out = await waitHuman(room, num, 'speak', SPEAK_HUMAN_MS);
       if (room.status !== 'playing') return;
@@ -862,15 +971,39 @@ async function runVoteKick(room) {
     let v = 'no';
     let say = '';
     if (p.kind === 'ai') {
-      try {
-        const content = await callAi(room, p, kickPrompt(room, p), 20000);
+      const prevSays = g.feed
+        .filter((f) => f.type === 'vote' && String(f.text || '').includes('投票：'))
+        .map((f) => ({ num: f.num, text: String(f.text || '').split(' —— ')[1] || '' }))
+        .filter((x) => x.text);
+      let lastIssue = ''; let best = ''; let bestScore = 2;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        let content = '';
+        try {
+          const extra = attempt === 0 ? '' : `\n\n【重说】${lastIssue}，只输出 JSON：{"vote":"yes"或"no","say":"..."}`;
+          content = await callAi(room, p, kickPrompt(room, p) + extra, 20000);
+        } catch (e) {
+          if (room.status !== 'playing') return false;
+          break;
+        }
         const j = extractJson(content);
-        v = j?.vote === 'yes' ? 'yes' : 'no';
-        say = cleanText(j?.say, 30);
-      } catch (e) {
-        if (room.status !== 'playing') return false;
-        v = g.round >= 2 ? 'yes' : 'yes';
+        const cv = j?.vote === 'yes' ? 'yes' : 'no';
+        const cs = cleanText(j?.say, 30);
+        v = cv;
+        if (!cs) { lastIssue = '上次没按格式回答'; continue; }
+        const reveal = SELF_REVEAL_RE.test(cs);
+        const wordLeak = leaksWord(cs, p.word);
+        const selfRef = new RegExp(`(^|[^0-9])${p.num}号`).test(cs);
+        const m = bestMatch(cs, prevSays);
+        if (!reveal && !wordLeak && !selfRef && m.score < 0.5) { say = cs; best = ''; break; }
+        const parts = [];
+        if (wordLeak) parts.push(`你刚才的理由“${cs}”里把自己的词说出来了，绝对不能说，换个说法`);
+        if (selfRef) parts.push(`你刚才的理由“${cs}”说的是你自己（${p.num}号），不能评价自己，理由要针对别的玩家`);
+        if (reveal) parts.push(`你刚才的理由“${cs}”里说了自己词没这没那，等于告诉别人你和大家不一样（卧底这样会当场露馅），换个说法，别提自己有没有`);
+        if (m.score >= 0.5) parts.push(`你刚才的理由“${cs}”跟 ${m.hit ? `${m.hit.num}号` : '前面的人'}说的几乎一样，换个角度和说法`);
+        lastIssue = parts.join('；');
+        if (!reveal && !wordLeak && !selfRef && m.score < bestScore) { bestScore = m.score; best = cs; }
       }
+      if (!say) say = pickFrom(SAFE_KICK_REASONS, num * 7 + g.round * 3);
     } else {
       const out = await waitHuman(room, num, 'kick', VOTE_HUMAN_MS);
       if (room.status !== 'playing') return false;
@@ -928,15 +1061,42 @@ async function runVoteWho(room) {
     let target = fallbackWho(g, p);
     let say = '';
     if (p.kind === 'ai') {
-      try {
-        const content = await callAi(room, p, whoPrompt(room, p), 20000);
+      const prevSays = g.feed
+        .filter((f) => f.type === 'vote' && String(f.text || '').includes('投票踢出'))
+        .map((f) => ({ num: f.num, text: String(f.text || '').split(' —— ')[1] || '' }))
+        .filter((x) => x.text);
+      let lastIssue = ''; let best = ''; let bestScore = 2;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        let content = '';
+        try {
+          const extra = attempt === 0 ? '' : `\n\n【重说】${lastIssue}，只输出 JSON：{"target":数字,"say":"..."}`;
+          content = await callAi(room, p, whoPrompt(room, p) + extra, 20000);
+        } catch (e) {
+          if (room.status !== 'playing') return;
+          break;
+        }
         const j = extractJson(content);
         const t = Number(j?.target);
         if (Number.isInteger(t) && others.includes(t)) target = t;
-        say = cleanText(j?.say, 30);
-      } catch (e) {
-        if (room.status !== 'playing') return;
+        const cs = cleanText(j?.say, 30);
+        if (!cs) { lastIssue = '上次没按格式回答'; continue; }
+        const reveal = SELF_REVEAL_RE.test(cs);
+        const wordLeak = leaksWord(cs, p.word);
+        const selfRef = new RegExp(`(^|[^0-9])${p.num}号`).test(cs);
+        const mentionNums = [...cs.matchAll(/(\d+)\s*号/g)].map((x) => Number(x[1]));
+        const wrongRef = mentionNums.some((n) => n !== target);
+        const m = bestMatch(cs, prevSays);
+        if (!reveal && !wordLeak && !selfRef && !wrongRef && m.score < 0.5) { say = cs; best = ''; break; }
+        const parts = [];
+        if (wrongRef) parts.push(`你投的是 ${target}号，但理由里说的是 ${mentionNums.join('、')}号（别人或已出局的人），理由必须说的是 ${target}号，干脆别提编号也行`);
+        if (wordLeak) parts.push(`你刚才的理由“${cs}”里把自己的词说出来了，绝对不能说，换个说法`);
+        if (selfRef) parts.push(`你刚才的理由“${cs}”说的是你自己（${p.num}号），不能评价自己，理由要针对你投的那个人`);
+        if (reveal) parts.push(`你刚才的理由“${cs}”里说了自己词没这没那，等于告诉别人你和大家不一样（卧底这样会当场露馅），换个说法，别提自己有没有`);
+        if (m.score >= 0.5) parts.push(`你刚才的理由“${cs}”跟 ${m.hit ? `${m.hit.num}号` : '前面的人'}说的几乎一样，换个角度和说法`);
+        lastIssue = parts.join('；');
+        if (!reveal && !wordLeak && !selfRef && !wrongRef && m.score < bestScore) { bestScore = m.score; best = cs; }
       }
+      if (!say) say = pickFrom(SAFE_WHO_REASONS, num * 5 + target * 3 + g.round * 7).replace('{t}', String(target));
     } else {
       const out = await waitHuman(room, num, 'who', VOTE_HUMAN_MS);
       if (room.status !== 'playing') return;
