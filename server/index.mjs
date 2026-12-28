@@ -473,11 +473,11 @@ async function handleApi(req, res, url) {
   }
   if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg.length === 4 && method === 'GET') {
     const user = await userFromReq(req);
-    return sendJson(res, 200, { ok: true, room: uc.getRoomView(seg[3], user.id) });
+    return sendJson(res, 200, { ok: true, room: uc.getRoomView(seg[3], user.id, !!user.is_admin) });
   }
   if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'events' && method === 'GET') {
     const user = await userFromReq(req, { allowQuery: true });
-    return uc.attachEvents(seg[3], res, user.id);
+    return uc.attachEvents(seg[3], res, user.id, !!user.is_admin);
   }
   if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'settings' && method === 'PATCH') {
     const user = await userFromReq(req);
@@ -512,6 +512,11 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     return sendJson(res, 200, { ok: true, ...uc.submitVote(user, seg[3], body) });
   }
+  if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'force-kick' && method === 'POST') {
+    const user = await userFromReq(req);
+    const body = await readBody(req);
+    return sendJson(res, 200, { ok: true, room: uc.forceKick(user, seg[3], body) });
+  }
   if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg[4] === 'again' && method === 'POST') {
     const user = await userFromReq(req);
     return sendJson(res, 200, { ok: true, room: uc.again(user, seg[3]) });
@@ -524,7 +529,7 @@ async function handleApi(req, res, url) {
   if (seg[1] === 'uc' && seg[2] === 'rooms' && seg[3] && seg.length === 4 && method === 'GET') {
     const user = await userFromReq(req);
     const room = uc.getRoomForUser(seg[3], user.id);
-    return sendJson(res, 200, { ok: true, room: uc.publicRoom(room, user.id) });
+    return sendJson(res, 200, { ok: true, room: uc.publicRoom(room, user.id, !!user.is_admin) });
   }
 
   throw new HttpError(404, '接口不存在');

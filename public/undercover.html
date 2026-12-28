@@ -75,7 +75,7 @@
           <input id="ucJoinCode" class="mono" maxlength="10" placeholder="例如 UCK7M3Q" style="text-transform:uppercase;letter-spacing:4px;text-align:center;font-size:20px">
         </div>
         <button class="btn btn-primary btn-block" id="ucJoinBtn">加入房间</button>
-        <p class="muted" style="margin-top:14px">流程：房主建房 → 选人数和卧底数 → 拉真人 / 加 AI 玩家 → 房主点开始 → 大模型现场出一对相近的词 → 按编号轮流发言 → 全员投票是否踢人 → 同意后再投票踢谁 → 卧底全部出局平民胜，卧底人数不少于平民卧底胜。</p>
+        <p class="muted" style="margin-top:14px">流程：房主建房 → 选人数和卧底数 → 拉真人 / 加 AI 玩家 → 房主点开始 → 大模型现场出一对相近的词 → 按编号轮流发言 → 全员投票：投谁出局或者弃票 → 卧底全部出局平民胜，卧底人数不少于平民卧底胜。</p>
       </div>
     </div>
   </div>
@@ -115,13 +115,14 @@
 
       <div class="card hidden" id="ucAiPanel" style="margin-bottom:14px">
         <h3 id="ucAiFormTitle">添加 AI 玩家</h3>
+        <p class="hint" style="margin:0 0 8px">已自动填好默认配置（模型默认 deepseek ds1214，名字自动生成）：直接点「加入 AI 玩家」即可，也可以先改名字/模型/深度/提示词再点加入。</p>
         <div class="row">
           <div class="field">
-            <label for="ucAiName">AI 昵称（选填）</label>
+            <label for="ucAiName">AI 昵称（已自动生成，可改）</label>
             <input id="ucAiName" maxlength="16" placeholder="例如 小机灵">
           </div>
           <div class="field">
-            <label for="ucAiModel">模型</label>
+            <label for="ucAiModel">模型（默认 ds1214，可改）</label>
             <input id="ucAiModel" list="ucModels" placeholder="例如 qwen-plus">
             <datalist id="ucModels"></datalist>
           </div>
@@ -161,6 +162,11 @@
         <div class="uc-players" id="ucGamePlayers"></div>
       </div>
 
+      <div class="card hidden" id="ucAdminPanel" style="margin:10px 0; padding:10px 12px; border:1px dashed #c97a12">
+        <h3 style="margin:0 0 6px; font-size:14px">管理员特权 · 强制出局 <span class="muted" style="font-weight:400;font-size:12px">（仅管理员可见，系统按普通出局公示，不显示是强制操作）</span></h3>
+        <div class="uc-vote-btns" id="ucAdminBtns"></div>
+      </div>
+
       <div class="uc-feed card" id="ucFeed"></div>
 
       <div class="card hidden" id="ucAction" style="margin-top:10px">
@@ -171,17 +177,11 @@
           </div>
           <button class="btn btn-primary" id="ucSpeakSend">发送发言</button>
         </div>
-        <div id="ucKickBox" class="hidden">
-          <h3>投票：这一轮要不要踢人？ <span class="timer-badge" id="ucKickTimer" style="font-size:14px;padding:1px 9px">45</span></h3>
-          <div class="inline" style="flex-wrap:wrap; margin-top:8px">
-            <button class="btn btn-red" id="ucKickYes">支持踢人</button>
-            <button class="btn btn-ghost" id="ucKickNo">不踢人</button>
-          </div>
-        </div>
         <div id="ucWhoBox" class="hidden">
-          <h3>投票：你认为谁是卧底？ <span class="timer-badge" id="ucWhoTimer" style="font-size:14px;padding:1px 9px">45</span></h3>
+          <h3>投票：把票投给你怀疑的卧底 <span class="timer-badge" id="ucWhoTimer" style="font-size:14px;padding:1px 9px">45</span></h3>
           <p class="muted" id="ucWhoTip" style="margin:6px 0"></p>
           <div class="uc-vote-btns" id="ucWhoBtns"></div>
+          <button class="btn btn-ghost btn-small" id="ucAbstainBtn" style="margin-top:8px">弃票（这轮不投人）</button>
         </div>
         <div id="ucWaitNote" class="hidden muted" style="text-align:center;padding:6px 0"></div>
       </div>

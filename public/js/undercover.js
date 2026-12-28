@@ -20,6 +20,8 @@
     clockOffset: 0,
     home: { total: 4, spy: 1 },
     editingAi: null,
+    aiDefName: '',
+    aiDefModel: '',
     resumeRoom: null,
     feedSig: '',
     feedDone: 0,
@@ -331,6 +333,7 @@
     if (canAddAi) {
       const models = room.api.models || [];
       $('#ucModels').innerHTML = models.slice(0, 400).map((m) => `<option value="${esc(m)}"></option>`).join('');
+      prefillAiForm(room);
       const hint = $('#ucAiFormHint');
       hint.textContent = `还可以加 ${total - seats.length} 个 AI 玩家`;
     }
@@ -392,13 +395,25 @@
 
   function resetAiForm() {
     S.editingAi = null;
-    $('#ucAiName').value = '';
-    $('#ucAiModel').value = '';
+    const def = S.room?.nextAi || {};
+    S.aiDefName = def.name || '';
+    S.aiDefModel = def.model || '';
+    $('#ucAiName').value = S.aiDefName;
+    $('#ucAiModel').value = S.aiDefModel;
     $('#ucAiPrompt').value = '';
     setPill('uc_ai_depth', 'off');
-    $('#ucAiFormTitle').textContent = '添加 AI 玩家';
-    $('#ucAiSaveBtn').textContent = '添加 AI 玩家';
+    $('#ucAiFormTitle').textContent = '加入 AI 玩家';
+    $('#ucAiSaveBtn').textContent = '加入 AI 玩家';
     $('#ucAiCancelBtn').classList.add('hidden');
+  }
+
+  function prefillAiForm(room) {
+    if (S.editingAi) return;
+    const def = room.nextAi || {};
+    const nameEl = $('#ucAiName');
+    const modelEl = $('#ucAiModel');
+    if (!nameEl.value || nameEl.value === S.aiDefName) { nameEl.value = def.name || ''; S.aiDefName = def.name || ''; }
+    if (!modelEl.value || modelEl.value === S.aiDefModel) { modelEl.value = def.model || ''; S.aiDefModel = def.model || ''; }
   }
 
   function editAi(aiId) {
@@ -486,8 +501,7 @@
     if (g.phase === 'speaking') {
       return g.thinking ? `第 ${g.round} 轮发言 · ${nameOf(g, g.thinking.num)} 正在组织语言…` : `第 ${g.round} 轮发言`;
     }
-    if (g.phase === 'voting-kick') return g.thinking ? `投票「是否踢人」· ${nameOf(g, g.thinking.num)} 投票中…` : '投票「是否踢人」…';
-    if (g.phase === 'voting-who') return g.thinking ? `投票「踢出谁」· ${nameOf(g, g.thinking.num)} 投票中…` : '投票「踢出谁」…';
+    if (g.phase === 'voting' || g.phase === 'voting-who') return g.thinking ? `投票中 · ${nameOf(g, g.thinking.num)} 正在投票…` : '全员投票中…';
     if (g.phase === 'done' || g.result) {
       if (!g.result) return '游戏结束';
       return g.result.winner === 'civilian' ? '平民获胜 🎉' : g.result.winner === 'undercover' ? '卧底获胜 🕵️' : '游戏结束';
@@ -497,8 +511,7 @@
 
   function phaseLabel(kind) {
     if (kind === 'speak') return '发言';
-    if (kind === 'kick') return '投票（是否踢人）';
-    if (kind === 'who') return '投票（踢出谁）';
+    if (kind === 'who') return '投票';
     return '';
   }
 
@@ -542,6 +555,21 @@
         ${roleTag}
       </span>`;
     }).join('');
+
+    // 3.5 管理员强制出局面板
+    const ap = $('#ucAdminPanel');
+    if (ap) {
+      const showAdmin = !!room.isAdmin && !g.result && room.status === 'playing';
+      ap.classList.toggle('hidden', !showAdmin);
+      if (showAdmin) {
+        const alive = g.players.filter((p) => p.alive);
+        const sig = alive.map((p) => p.num).join(',');
+        if (ap.dataset.sig !== sig) {
+          ap.dataset.sig = sig;
+          $('#ucAdminBtns').innerHTML = alive.map((p) => `<button class="btn btn-danger btn-small uc-vote-btn" data-force="${p.num}"><span class="uc-dot" style="background:${p.color}">${p.num}</span> ${esc(p.name)}</button>`).join('');
+        }
+      }
+    }
 
     // 4. 发言 / 事件流（增量 + 打字机）
     appendFeed(room, g);
@@ -623,7 +651,6 @@
   function renderAction(room, g, myNum, myPlayer) {
     const action = $('#ucAction');
     const speakBox = $('#ucSpeakBox');
-    const kickBox = $('#ucKickBox');
     const whoBox = $('#ucWhoBox');
     const waitNote = $('#ucWaitNote');
     const finished = !!g.result || g.phase === 'done' || room.status === 'finished';
@@ -641,21 +668,23 @@
     }
     action.classList.remove('hidden');
     const mine = myNum && think.num === myNum && myPlayer && myPlayer.alive && !S.busy;
-    const actKey = mine ? `${g.round}:${think.kind}:${think.num}:${think.startedAt || 0}:${g.votes?.kick ? Object.keys(g.votes.kick || {}).length : 0}` : '';
+    const actKey = mine ? `${g.round}:${think.kind}:${think.num}:${think.startedAt || 0}:${g.votes?.who ? Object.keys(g.votes.who || {}).length : 0}` : '';
     if (mine && S.lastActKey !== actKey) {
       S.lastActKey = actKey;
       setTimeout(() => { const el = $('#ucAction'); if (el && !el.classList.contains('hidden')) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 40);
     }
     if (!mine) S.lastActKey = '';
     speakBox.classList.toggle('hidden', !(mine && think.kind === 'speak'));
-    kickBox.classList.toggle('hidden', !(mine && think.kind === 'kick'));
     whoBox.classList.toggle('hidden', !(mine && think.kind === 'who'));
     waitNote.classList.toggle('hidden', mine);
 
     if (mine && think.kind === 'who') {
       const others = g.players.filter((p) => p.alive && p.num !== myNum);
-      $('#ucWhoTip').textContent = '选出你认为最像卧底的一人（不能投自己）：';
+      $('#ucWhoTip').textContent = g.mustVote
+        ? '这一轮必须投一个还在场的人（不能投自己）：'
+        : '投出你怀疑的卧底；没把握就点弃票（不能投自己）：';
       $('#ucWhoBtns').innerHTML = others.map((p) => `<button class="btn btn-ghost btn-small uc-vote-btn" data-who="${p.num}"><span class="uc-dot" style="background:${p.color}">${p.num}</span> ${esc(p.name)}</button>`).join('');
+      $('#ucAbstainBtn').classList.toggle('hidden', !!g.mustVote);
     }
     if (!mine) {
       if (!myNum) {
@@ -664,11 +693,8 @@
         waitNote.textContent = `你已出局，正在旁观：${nameOf(g, think.num)} ${phaseLabel(think.kind)}中…`;
       } else if (think.kind === 'speak') {
         waitNote.textContent = `等待 ${nameOf(g, think.num)} 发言…`;
-      } else if (think.kind === 'kick') {
-        const mineVote = g.votes?.kick?.[think.num];
-        waitNote.textContent = `等待 ${nameOf(g, think.num)} 投票（是否踢人）…`;
       } else {
-        waitNote.textContent = `等待 ${nameOf(g, think.num)} 投票（踢出谁）…`;
+        waitNote.textContent = `等待 ${nameOf(g, think.num)} 投票…`;
       }
     } else {
       // 轮到自己时清空上一次输入残留的 busy 标志
@@ -763,7 +789,6 @@
       const suffix = left > 0 ? `（${left} 秒）` : '（时间到…）';
       if (!g.result) $('#ucStatusText').textContent = statusTextFor(g) + (think.kind === 'speak' && left > 0 ? '' : '') + ' ' + suffix;
       if (!$('#ucSpeakBox').classList.contains('hidden')) $('#ucSpeakTimer').textContent = String(left);
-      if (!$('#ucKickBox').classList.contains('hidden')) $('#ucKickTimer').textContent = String(left);
       if (!$('#ucWhoBox').classList.contains('hidden')) $('#ucWhoTimer').textContent = String(left);
     }
   }
@@ -786,9 +811,24 @@
     $('#ucSpeakInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendSpeech();
     });
-    $('#ucKickYes').onclick = () => sendVote('kick', 'yes');
-    $('#ucKickNo').onclick = () => sendVote('kick', 'no');
+    $('#ucAbstainBtn').onclick = () => { DQ.toast('你选择了弃票'); sendVote('who', 0); };
     $('#ucHostUndercover').addEventListener('change', (e) => patchSettings({ hostUndercover: e.target.checked }));
+
+    $('#ucAdminBtns').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-force]');
+      if (!btn) return;
+      const n = Number(btn.dataset.force);
+      const p = S.room?.game?.players?.find((x) => x.num === n);
+      if (!p) return;
+      if (!window.confirm(`确定强制让 ${n}号「${p.name}」出局？\n系统会按普通“被投票出局”显示，不公示是管理员操作。`)) return;
+      try {
+        const d = await DQ.api(`/api/uc/rooms/${S.roomId}/force-kick`, { method: 'POST', body: { num: n } });
+        onRoom(d.room);
+        DQ.toast(`已强制 ${n}号「${p.name}」出局`);
+      } catch (err) {
+        DQ.toast(err.message, 3600);
+      }
+    });
 
     $('#ucWhoBtns').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-who]');
