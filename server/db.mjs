@@ -112,15 +112,29 @@ export async function initDb() {
   const p = getPool();
   await p.query(SCHEMA);
 
-  // 默认管理员：ADMINHXC / ADMINHXC666（只在不存在时创建）
-  const admin = await p.query("SELECT id FROM users WHERE username = $1", ['ADMINHXC']);
+  // 初始管理员账号：只在用户表里还没有 ADMINHXC 时创建。
+  // 初始密码从环境变量 ADMIN_INIT_PASSWORD 读取（不少于 10 位）；没配置就随机生成一个强密码，
+  // 只在这一刻打印到启动日志，请立刻登录后台改掉。代码里不写死任何默认密码。
+  const adminName = 'ADMINHXC';
+  const admin = await p.query("SELECT id FROM users WHERE username = $1", [adminName]);
   if (admin.rows.length === 0) {
+    const { randomBytes } = await import('node:crypto');
+    let initPwd = String(process.env.ADMIN_INIT_PASSWORD || '').trim();
+    let generated = false;
+    if (initPwd.length < 10) {
+      initPwd = randomBytes(15).toString('base64url');
+      generated = true;
+    }
     await p.query(
       `INSERT INTO users (username, email, nickname, pass_hash, is_admin, status, allow_builtin)
        VALUES ($1, NULL, $2, $3, TRUE, 'active', TRUE)`,
-      ['ADMINHXC', '管理员', hashPassword('ADMINHXC666')]
+      [adminName, '管理员', hashPassword(initPwd)]
     );
-    console.log('[db] 已创建默认管理员账号 ADMINHXC');
+    if (generated) {
+      console.warn(`[db] 已创建初始管理员 ${adminName}（未配置 ADMIN_INIT_PASSWORD，随机密码只打印这一次）：${initPwd}`);
+    } else {
+      console.log(`[db] 已创建初始管理员 ${adminName}（初始密码来自环境变量 ADMIN_INIT_PASSWORD）`);
+    }
   }
 
   // 令牌签名密钥：优先用环境变量 AUTH_SECRET，没有就生成一个存到 settings 表
